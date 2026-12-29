@@ -1,0 +1,106 @@
+# Harness
+
+Self-evolving agentic harness combining **Harness2** (8 editable components), **Ponytail** engineering discipline, **AlphaEvolve** isolated Propose-Probe-Compose evolution, **Obsidian** persistent memory, **Playwright CDP** browser automation, **Firecrawl / GitHub** research, and **MCP** integration.
+
+See [docs/HARNESS.md](docs/HARNESS.md) for the full architecture, security boundaries, and module reference.
+
+## Requirements
+
+- **Node.js** `>=22.0.0` (ESM, built-in `node --test`)
+- **Git** (used for isolated worktree evolution and one-command rollback)
+- Optional: **Google Chrome / Chromium** (for CDP browser attachment on port `9222`)
+- Optional: **Obsidian** with the **Local REST API** plugin (falls back automatically to `./vault` on the filesystem)
+
+## Installation & `.env` Setup
+
+```bash
+npm install
+cp .env.example .env
+```
+
+`.env.example` defines the 7 supported environment variables:
+
+| Variable | Default / Example | Purpose |
+| --- | --- | --- |
+| `PONYTAIL_DEFAULT_MODE` | `full` | Default Ponytail discipline mode (`lite`, `full`, `ultra`, `off`) |
+| `GITHUB_TOKEN` | _(empty)_ | GitHub REST API token for higher rate limits in `GitHubDiscovery` and `ResearchEngine` |
+| `FIRECRAWL_API_KEY` | _(empty)_ | Firecrawl API key for primary web scraping/search (falls back honestly if unset) |
+| `CHROME_CDP_URL` | `http://127.0.0.1:9222` | Chrome DevTools Protocol endpoint for `BrowserAgent` |
+| `OBSIDIAN_VAULT_PATH` | `./vault` | Local filesystem vault root (also used as fallback when REST is unavailable) |
+| `OBSIDIAN_REST_URL` | `http://127.0.0.1:27123` | Obsidian Local REST API base URL |
+| `OBSIDIAN_REST_API_KEY` | _(empty)_ | Bearer token for Obsidian Local REST API |
+
+## Chrome CDP Launch (`--remote-debugging-port=9222`)
+
+`BrowserAgent` (`src/browser-agent.js`) connects CDP-first via `chromium.connectOverCDP(CHROME_CDP_URL)`. Launch Chrome with remote debugging enabled before running browser-backed tasks:
+
+- **Windows:**
+  ```powershell
+  "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="%TEMP%\chrome-cdp-9222"
+  ```
+- **macOS:**
+  ```bash
+  /Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222 --user-data-dir="/tmp/chrome-cdp-9222"
+  ```
+- **Linux:**
+  ```bash
+  google-chrome --remote-debugging-port=9222 --user-data-dir="/tmp/chrome-cdp-9222"
+  ```
+
+If CDP is unreachable, `BrowserAgent` prints these instructions instead of silently launching a separate browser (managed Playwright fallback is only used when `{ allowManagedFallback: true }` is explicitly passed).
+
+## Obsidian Vault Setup
+
+`ObsidianMemory` (`src/obsidian-memory.js`) supports two backends with automatic fallback:
+
+1. **Obsidian Local REST API (primary when configured):** Set `OBSIDIAN_REST_URL` (default `http://127.0.0.1:27123`) and `OBSIDIAN_REST_API_KEY` in `.env` with the Obsidian Local REST API plugin enabled.
+2. **Local Filesystem Adapter (automatic fallback):** Uses `OBSIDIAN_VAULT_PATH` (default `./vault`).
+
+The vault is initialized with 6 structured folders (`01-Tasks`, `02-Strategies`, `03-Skills`, `04-Telemetry`, `05-Evolution`, `06-Lessons`) and `.base` table views (`Tasks.base`, `Evolution.base`, `Lessons.base`). Notes use YAML frontmatter, `[[wikilinks]]`, callouts, secret redaction, and strict epistemic statuses (`unverified`, `verified`, `rejected`).
+
+## CLI Usage
+
+Run commands via `npm run harness -- <command>` or `node src/cli.js <command>`:
+
+```bash
+# Show manifest, registry, vault path, and audit event count
+npm run harness -- status
+
+# Run the full pipeline (plan -> discover -> research -> audit -> persist)
+npm run harness -- run "Research international remote AI internships" --urls https://example.com --limit 5
+
+# Discover and security-scan GitHub skills or MCP servers
+npm run harness -- discover "mcp server" --limit 5
+
+# Propose and probe an isolated evolution candidate
+npm run harness -- evolve --file harness.config.json --candidate cand-001
+
+# Promote an evolution candidate with human approval
+npm run harness -- evolve --file harness.config.json --candidate cand-001 --approve-by vgiri --reason "Verified delta"
+
+# Roll back an evolution candidate
+npm run harness -- rollback cand-001 --file harness.config.json --reason "Revert test mutation"
+
+# Run the 9-step end-to-end prototype demo
+npm run demo
+```
+
+Common flags: `--ponytail <lite|full|ultra|off>`, `--discover <query>`, `--urls <u1,u2>`, `--limit <n>`, `--approve`, `--json`, `-h, --help`.
+
+### One-Command Git Rollback
+
+Promoted evolution changes can be rolled back in one command via the CLI or `git`:
+
+```bash
+npm run harness -- rollback <candidateId> --file <path> --reason "Rollback reason"
+# or directly with git for a committed promotion:
+git revert --no-edit <commitHash>
+```
+
+## Testing
+
+```bash
+npm test
+```
+
+Runs `node --test test/*.test.js`.

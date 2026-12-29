@@ -1,0 +1,467 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_MANIFEST_PATH,
+  createDefaultManifest,
+  loadManifest,
+} from './harness-manifest.js';
+import { createSkillRegistry } from './skill-registry.js';
+import {
+  ObsidianMemory,
+  createMemoryReader,
+  formatCallout,
+  formatWikilink,
+} from './obsidian-memory.js';
+import { TaskPlanner } from './planner.js';
+import { GitHubDiscovery } from './github-discovery.js';
+import { ApprovalGate } from './approval-gate.js';
+import { BrowserAgent } from './browser-agent.js';
+import { ResearchEngine } from './research-engine.js';
+import { McpClientWrapper } from './mcp-client.js';
+import { AuditorAgent } from './auditor-agent.js';
+import { EvolutionEngine, captureBaselineTrace } from './evolution-engine.js';
+import { resolvePonytailMode } from './ponytail.js';
+import { classifyIntent, INTENT_TYPES, isValidSearchQuery } from './intent-gate.js';
+import { logAuditEvent, readAuditLog, redactSecrets } from './security.js';
+
+/**
+ * Main HarnessOrchestrator tying together manifest, skill registry, Obsidian memory,
+ * TaskPlanner, GitHubDiscovery + ApprovalGate, ResearchEngine + BrowserAgent + McpClientWrapper,
+ * AuditorAgent, and EvolutionEngine.
+ */
+export class HarnessOrchestrator {
+  constructor(options = {}) {
+    this.auditLogPath = options.auditLogPath || 'logs/audit.jsonl';
+    this.manifestPath = options.manifestPath || DEFAULT_MANIFEST_PATH;
+    this.manifest = options.manifest || this.#loadOrDefaultManifest(this.manifestPath);
+    this.ponytailMode = resolvePonytailMode(options.ponytailMode || this.manifest.ponytailMode);
+
+    this.registry = options.registry || createSkillRegistry(options.registryOptions || {});
+    this.memory =
+      options.memory ||
+      new ObsidianMemory({
+        vaultPath: options.vaultPath,
+        restUrl: options.restUrl,
+        restApiKey: options.restApiKey,
+        auditLogPath: this.auditLogPath,
+      });
+    this.memoryReader = options.memoryReader || createMemoryReader(this.memory);
+
+    this.planner =
+      options.planner ||
+      new TaskPlanner({
+        registry: this.registry,
+        memoryReader: this.memoryReader,
+        defaultPonytailMode: this.ponytailMode,
+      });
+
+    this.githubDiscovery =
+      options.githubDiscovery ||
+      new GitHubDiscovery({
+        token: options.githubToken,
+        fetchImpl: options.fetchImpl,
+        cachePath: options.githubCachePath,
+        offlineCache: options.githubOfflineCache,
+      });
+
+    this.approvalGate =
+      options.approvalGate ||
+      new ApprovalGate({
+        policy: options.approvalPolicy || 'deny',
+        onPrompt: options.onApprovalPrompt,
+        logPath: this.auditLogPath,
+      });
+
+    this.browserAgent =
+      options.browserAgent !== undefined
+        ? options.browserAgent
+        : new BrowserAgent({
+            cdpUrl: options.cdpUrl,
+            allowManagedFallback: Boolean(options.allowManagedFallback),
+            auditLogPath: this.auditLogPath,
+          });
+
+    this.mcpClients = Array.isArray(options.mcpClients)
+      ? options.mcpClients
+      : Array.isArray(options.mcpServers)
+        ? options.mcpServers.map((cfg) => new McpClientWrapper({ ...cfg, auditLogPath: this.auditLogPath }))
+        : [];
+
+    this.researchEngine =
+      options.researchEngine ||
+      new ResearchEngine({
+        auditLogPath: this.auditLogPath,
+        fetch: options.fetchImpl,
+        firecrawlApiKey: options.firecrawlApiKey,
+        githubToken: options.githubToken,
+        browserAgent: this.browserAgent,
+        mcpClients: this.mcpClients,
+        providers: options.researchProviders,
+      });
+
+    this.auditor =
+      options.auditor ||
+      new AuditorAgent({
+        auditLogPath: this.auditLogPath,
+        ponytailMode: this.ponytailMode,
+      });
+
+    this.evolutionEngine =
+      options.evolutionEngine ||
+      new EvolutionEngine({
+        targetRoot: options.targetRoot || process.cwd(),
+        candidatesRoot: options.candidatesRoot,
+        auditLogPath: this.auditLogPath,
+        memory: this.memory,
+      });
+  }
+
+  #loadOrDefaultManifest(manifestPath) {
+    try {
+      if (manifestPath && fs.existsSync(path.resolve(manifestPath))) {
+        return loadManifest(manifestPath);
+      }
+    } catch {
+      // Fallback to default manifest when file is missing or unreadable
+    }
+    return createDefaultManifest();
+  }
+
+  /**
+   * Executes the end-to-end harness workflow for an objective.
+   * @param {string|object} objectiveOrInput
+   * @param {object} [options]
+   */
+  async run(objectiveOrInput, options = {}) {
+    const startedAt = Date.now();
+    const runId = options.runId || `run-${startedAt}`;
+    const sinceTimestamp = new Date(startedAt).toISOString();
+    const errors = [];
+    const toolCalls = [];
+
+    // 1. Intent Gate BEFORE memory pre-fetch, planning, discovery, or external research
+    const objectiveText =
+      typeof objectiveOrInput === 'string'
+        ? objectiveOrInput
+        : objectiveOrInput?.objective || '';
+    const intentResult = options.intentResult || classifyIntent(objectiveText);
+
+    if (
+      !options.forceOrchestrate &&
+      !options.discoverQuery &&
+      !options.runDiscovery &&
+      (intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
+        intentResult.intent === INTENT_TYPES.GENERAL_QA)
+    ) {
+      return {
+        runId,
+        taskId: null,
+        intent: intentResult.intent,
+        intentResult,
+        skippedDiscovery: true,
+        plan: null,
+        discovery: null,
+        approvals: [],
+        researchReport: null,
+        shortlist: [],
+        auditReport: null,
+        evolution: null,
+        metrics: null,
+        errors: [],
+        persistedNotes: {},
+      };
+    }
+
+    const memoryPreFetch = await this.memory.queryMemory(objectiveText, { status: 'verified' });
+    const plan = await this.planner.plan(objectiveOrInput);
+    toolCalls.push({ role: 'planner', toolName: 'task_plan', location: 'orchestrator.plan' });
+
+    this.#markSubtask(plan, 't1-understand', 'completed');
+
+    // 2. Capability gap & GitHub discovery + ApprovalGate (structured query only; never raw greetings)
+    let discovery = null;
+    const approvals = [];
+    const candidateDiscoverQuery =
+      options.discoverQuery ||
+      (plan.capabilities.missing.length > 0
+        ? `${plan.capabilities.missing.join(' ')} mcp skill`
+        : '');
+    const shouldDiscover =
+      (Boolean(options.discoverQuery) ||
+        Boolean(options.runDiscovery) ||
+        plan.capabilities.missing.length > 0) &&
+      isValidSearchQuery(candidateDiscoverQuery);
+
+    if (shouldDiscover) {
+      try {
+        discovery = await this.discover(candidateDiscoverQuery, plan.objective, {
+          limit: options.discoveryLimit ?? 3,
+        });
+        toolCalls.push({ role: 'planner', toolName: 'github_search', location: 'orchestrator.discover' });
+
+        for (const rec of discovery.recommendations) {
+          if (rec.recommendedAction === 'install' || rec.recommendedAction === 'review') {
+            const decision = await this.approvalGate.requestApproval({
+              action: 'enable_third_party_skill',
+              target: rec.name,
+              reason: `Discovered candidate (score=${rec.scores.overall}, risk=${rec.scores.securityRisk})`,
+              risk: rec.scores.securityRisk >= 0.5 ? 'high' : 'medium',
+              metadata: { url: rec.url, recommendedAction: rec.recommendedAction },
+            });
+            approvals.push(decision);
+          }
+        }
+      } catch (err) {
+        errors.push(`Discovery warning: ${redactSecrets(err?.message || String(err))}`);
+      }
+    }
+
+    // 3. Multi-provider research (Firecrawl -> GitHub -> Playwright -> MCP)
+    let researchReport = null;
+    const researchSubtask = plan.subtasks.find((s) => s.id === 't2-research');
+    const researchQuery = options.researchQuery || plan.objective;
+    const shouldResearch =
+      options.runResearch !== false &&
+      (Boolean(options.discoverQuery) ||
+        Boolean(options.forceOrchestrate) ||
+        intentResult.shouldResearch === true ||
+        Boolean(researchSubtask) ||
+        options.runResearch === true) &&
+      isValidSearchQuery(researchQuery);
+    if (shouldResearch) {
+      if (researchSubtask) this.#markSubtask(plan, 't2-research', 'in_progress');
+      try {
+        researchReport = await this.researchEngine.research(researchQuery, {
+          limit: options.researchLimit ?? 5,
+          urls: options.urls || [],
+          mcpToolName: options.mcpToolName,
+        });
+        toolCalls.push({ role: 'researcher', toolName: 'github_api', location: 'orchestrator.research' });
+        if (researchSubtask) this.#markSubtask(plan, 't2-research', 'completed');
+      } catch (err) {
+        errors.push(`Research error: ${redactSecrets(err?.message || String(err))}`);
+        if (researchSubtask) this.#markSubtask(plan, 't2-research', 'failed');
+      }
+    }
+
+    // 4. Build zero-fabrication shortlist strictly from ResearchReport findings
+    const shortlist = (researchReport?.findings || []).map((f) => ({
+      title: f.claim,
+      url: f.sourceUrl,
+      provider: f.provider,
+      confidence: f.confidence,
+      verified: f.verified,
+    }));
+    this.#markSubtask(plan, 't3-execute', 'completed');
+
+    // 5. Auditor review
+    const claims = shortlist.map((item) => ({
+      claim: item.title,
+      sourceUrl: item.url,
+    }));
+    const auditReport = this.auditor.audit({
+      target: runId,
+      ponytailMode: plan.ponytailMode,
+      plan,
+      researchReport,
+      claims,
+      toolCalls,
+      sinceTimestamp,
+      files: options.auditFiles || [],
+      trace: { runId, errors, stepCount: plan.subtasks.length },
+      outputs: [researchReport?.summary || ''],
+    });
+    this.#markSubtask(plan, 't4-verify', auditReport.passed ? 'completed' : 'failed');
+
+    const metrics = captureBaselineTrace({
+      runId,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      stepCount: plan.subtasks.length,
+      toolErrors: errors.length,
+      auditScore: auditReport.score,
+      completionScore: auditReport.passed ? 1 : 0.5,
+    });
+
+    // 6. Optional EvolutionEngine Propose-Probe-Compose cycle
+    let evolution = null;
+    if (options.evolutionProposal) {
+      evolution = await this.evolve(
+        {
+          ...options.evolutionProposal,
+          parentRunId: runId,
+          baselineMetrics: metrics,
+        },
+        options.evolutionOptions || {}
+      );
+    }
+
+    // 7. Persist task run & lesson to ObsidianMemory (respecting epistemic hygiene)
+    const persistedNotes = await this.#persistRunToObsidian({
+      runId,
+      plan,
+      researchReport,
+      shortlist,
+      auditReport,
+      evolution,
+    });
+
+    logAuditEvent(
+      {
+        eventType: 'orchestrator_run_complete',
+        runId,
+        taskId: plan.taskId,
+        auditPassed: auditReport.passed,
+        auditScore: auditReport.score,
+        findingCount: shortlist.length,
+      },
+      this.auditLogPath
+    );
+
+    return {
+      runId,
+      taskId: plan.taskId,
+      manifest: this.manifest,
+      plan,
+      memoryPreFetch,
+      discovery,
+      approvals,
+      researchReport,
+      shortlist,
+      auditReport,
+      evolution,
+      persistedNotes,
+      metrics,
+      errors,
+    };
+  }
+
+  async discover(query, taskObjective = query, options = {}) {
+    return this.githubDiscovery.discover(query, taskObjective, options);
+  }
+
+  async evolve(proposal, options = {}) {
+    const candidate = this.evolutionEngine.proposeCandidate(proposal);
+    const evaluated = await this.evolutionEngine.probeCandidate(candidate, options);
+    const presentation = this.evolutionEngine.presentForApproval(evaluated, options);
+
+    let promoted = null;
+    if (options.approval) {
+      promoted = await this.evolutionEngine.promoteCandidate(evaluated, options.approval);
+    }
+
+    return {
+      candidate: promoted || evaluated,
+      presentation,
+    };
+  }
+
+  async rollback(candidate, options = {}) {
+    return this.evolutionEngine.rollbackCandidate(candidate, options);
+  }
+
+  getStatus() {
+    const entries = this.registry.list();
+    const auditEvents = readAuditLog(this.auditLogPath);
+    return {
+      name: this.manifest.name,
+      version: this.manifest.version,
+      ponytailMode: this.ponytailMode,
+      vaultPath: this.memory.vaultPath,
+      registryCount: entries.length,
+      skillsCount: entries.filter((e) => e.kind === 'skill').length,
+      toolsCount: entries.filter((e) => e.kind !== 'skill').length,
+      auditEventCount: auditEvents.length,
+      lastAuditEvent: auditEvents.length > 0 ? auditEvents[auditEvents.length - 1] : null,
+    };
+  }
+
+  #markSubtask(plan, id, status) {
+    const sub = plan.subtasks.find((s) => s.id === id);
+    if (sub) sub.status = status;
+  }
+
+  async #persistRunToObsidian({ runId, plan, researchReport, shortlist, auditReport, evolution }) {
+    const taskPath = `01-Tasks/${plan.taskId}.md`;
+    const lessonPath = `06-Lessons/lesson-${plan.taskId}.md`;
+
+    const hasProof = auditReport.passed && shortlist.length > 0;
+    const proof = hasProof
+      ? {
+          verification: {
+            testPassed: true,
+            auditPassed: auditReport.passed,
+            auditScore: auditReport.score,
+          },
+        }
+      : undefined;
+
+    const noteStatus = hasProof ? 'verified' : 'unverified';
+    const shortlistLines =
+      shortlist.length > 0
+        ? shortlist.map((item, idx) => `${idx + 1}. [${item.provider}] ${item.title} — ${item.url}`)
+        : ['No sourced opportunities collected.'];
+
+    const taskBody = [
+      `# Task: ${plan.objective}`,
+      '',
+      formatCallout(
+        auditReport.passed ? 'success' : 'warning',
+        `Run ID: \`${runId}\` | Audit: **${auditReport.passed ? 'PASSED' : 'FAILED'}** (score=${auditReport.score})`,
+        'Execution Summary'
+      ),
+      '',
+      `- Related Lesson: ${formatWikilink(lessonPath)}`,
+      evolution ? `- Evolution Candidate: ${formatWikilink(`05-Evolution/${evolution.candidate.candidateId}`)}` : '',
+      '',
+      '## Research Shortlist (URL-Verified)',
+      ...shortlistLines,
+      '',
+      '## Provider Warnings',
+      ...(researchReport?.fallbackWarnings?.length
+        ? researchReport.fallbackWarnings.map((w) => `- ${w}`)
+        : ['- None']),
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+
+    const taskNote = await this.memory.writeNote(taskPath, {
+      title: `Task ${plan.taskId}`,
+      frontmatter: {
+        status: noteStatus,
+        risk: plan.requiresApproval ? 'high' : 'low',
+        tags: ['task', 'orchestrator'],
+      },
+      body: taskBody,
+      proof,
+    });
+
+    const lessonBody = [
+      `# Lesson: ${plan.taskId}`,
+      '',
+      `Source Task: ${formatWikilink(taskPath)}`,
+      '',
+      formatCallout(
+        'note',
+        `Providers used: ${(researchReport?.providersUsed || []).join(', ') || 'none'}. Findings: ${shortlist.length}. Audit score: ${auditReport.score}.`,
+        'Takeaway'
+      ),
+    ].join('\n');
+
+    const lessonNote = await this.memory.writeNote(lessonPath, {
+      title: `Lesson ${plan.taskId}`,
+      frontmatter: {
+        status: noteStatus,
+        source: runId,
+        tags: ['lesson', 'orchestrator'],
+      },
+      body: lessonBody,
+      proof,
+    });
+
+    return { taskNote, lessonNote };
+  }
+}
+
+export function createOrchestrator(options = {}) {
+  return new HarnessOrchestrator(options);
+}

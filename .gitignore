@@ -1,0 +1,12 @@
+references/
+node_modules/
+.env
+runs/
+logs/
+vault/
+.vault-master.key
+secrets.vault.enc.json
+marketplace.installed.json
+plugins.config.json
+models.config.json
+skills/installed/

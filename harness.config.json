@@ -1,0 +1,79 @@
+{
+  "name": "harness",
+  "version": "1.0.0",
+  "updatedAt": "2026-12-27T10:35:00.000Z",
+  "ponytailMode": "full",
+  "components": {
+    "systemPrompts": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Core system prompts and always-on instructions",
+      "entries": [
+        "src/ponytail.js"
+      ]
+    },
+    "guardrails": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Security redaction, injection scanning, and approval gates",
+      "entries": [
+        "src/security.js",
+        "src/approval-gate.js"
+      ]
+    },
+    "memory": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Obsidian vault & REST memory persistence",
+      "entries": [
+        "src/obsidian-memory.js"
+      ]
+    },
+    "toolGuidance": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Tool selection guidance and research provider priority",
+      "entries": [
+        "src/research-engine.js",
+        "src/browser-agent.js"
+      ]
+    },
+    "subagents": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Role-specialized subagent definitions and allowlists",
+      "entries": [
+        "planner",
+        "researcher",
+        "browser",
+        "memory",
+        "evolution",
+        "auditor"
+      ]
+    },
+    "skills": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Installed Ponytail, Obsidian, and discovered GitHub skills",
+      "entries": [
+        "src/skill-registry.js"
+      ]
+    },
+    "scripts": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "Execution, evolution, and verification scripts",
+      "entries": [
+        "src/evolution-engine.js"
+      ]
+    },
+    "plugins": {
+      "version": "1.0.0",
+      "enabled": true,
+      "description": "External MCP servers and plugin connectors",
+      "entries": [
+        "src/mcp-client.js"
+      ]
+    }
+  }
+}
