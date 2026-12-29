@@ -172,7 +172,7 @@ export class ModelManager {
     const models = [
       {
         id: 'harness-local',
-        name: 'Harness Local (Orchestrator)',
+        name: 'EvoHarness Local (Orchestrator)',
         modelId: 'harness-local',
         providerType: 'harness',
         source: 'builtin',

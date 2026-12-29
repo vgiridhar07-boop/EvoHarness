@@ -6,7 +6,7 @@ export const DEFAULT_MANIFEST_PATH = 'harness.config.json';
 
 export function createDefaultManifest() {
   return HarnessManifestSchema.parse({
-    name: 'harness',
+    name: 'evoharness',
     version: '1.0.0',
     ponytailMode: 'full',
     components: {

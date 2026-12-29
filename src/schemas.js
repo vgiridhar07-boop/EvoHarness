@@ -151,7 +151,7 @@ export const HARNESS_COMPONENT_NAMES = [
 ];
 
 export const HarnessManifestSchema = z.object({
-  name: z.string().default('harness'),
+  name: z.string().default('evoharness'),
   version: z.string().default('1.0.0'),
   updatedAt: z.string().default(() => new Date().toISOString()),
   ponytailMode: PonytailModeSchema.default('full'),

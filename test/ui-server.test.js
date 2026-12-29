@@ -145,7 +145,7 @@ test('ui-server serves Claude Code-inspired UI, encrypted vault, marketplace lif
     const htmlRes = await fetch(`${baseUrl}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
-    assert.match(html, /Agent Harness/);
+    assert.match(html, /EvoHarness/);
     assert.match(html, /API &amp; LLM Keys/);
     assert.match(html, /Marketplace/);
     assert.match(html, /View Full License/);

@@ -197,7 +197,7 @@ describe('ponytail.js', () => {
 describe('harness-manifest.js & harness.config.json', () => {
   it('loads, validates, saves, and diffs the 8-component manifest', () => {
     const loaded = loadManifest('harness.config.json');
-    assert.equal(loaded.name, 'harness');
+    assert.equal(loaded.name, 'evoharness');
     assert.equal(Object.keys(loaded.components).length, 8);
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-man-'));

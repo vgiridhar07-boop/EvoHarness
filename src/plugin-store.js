@@ -47,6 +47,12 @@ const CURATED_CATALOG = Object.freeze([
     category: 'discipline',
   },
   {
+    name: 'LifeOS',
+    sourceUrl: 'https://github.com/danielmiessler/LifeOS',
+    description: 'Intent-engineering AI Life Operating System shipping 97 reusable agent skills for planning, research, systems thinking, threat modeling, and workflows.',
+    category: 'workflow',
+  },
+  {
     name: 'obsidian-skills',
     sourceUrl: 'https://github.com/obsidianmd/obsidian-skills',
     description: 'Official Obsidian Agent Skills (markdown, bases, json-canvas, obsidian-cli, defuddle).',
@@ -134,7 +140,8 @@ export class PluginStore {
             entry.source === 'obsidian' ||
             entry.source === 'superpowers' ||
             entry.source === 'karpathy' ||
-            entry.source === 'untangle'
+            entry.source === 'untangle' ||
+            entry.source === 'lifeos'
         )
         .map((entry) => ({
           id: entry.id,

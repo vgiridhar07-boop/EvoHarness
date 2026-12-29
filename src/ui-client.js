@@ -4,35 +4,53 @@ export function renderHtmlApp() {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Agent Harness</title>
+  <title>EvoHarness</title>
   <style>
     :root {
       --bg: #F8FAFC;
       --surface: #FFFFFF;
+      --surface-hover: #F8FAFC;
       --elevated: #F1F5F9;
       --border: #E2E8F0;
-      --border-subtle: #F1F5F9;
+      --border-strong: #CBD5E1;
+      --border-subtle: #EDF2F7;
       --text: #0F172A;
+      --text-secondary: #334155;
       --muted: #475569;
-      --primary: #4F46E5;
-      --primary-hover: #4338CA;
-      --primary-bg: #EEF2FF;
-      --primary-fg: #3730A3;
+      --subtle: #64748B;
+      --primary: #2563EB;
+      --primary-hover: #1D4ED8;
+      --primary-active: #1E40AF;
+      --primary-bg: #EFF6FF;
+      --primary-border: #BFDBFE;
+      --primary-fg: #1D4ED8;
       --secondary: #0F766E;
-      --secondary-bg: #CCFBF1;
-      --secondary-fg: #115E59;
-      --success: #047857;
-      --success-bg: #D1FAE5;
-      --success-fg: #065F46;
-      --warning: #B45309;
-      --warning-bg: #FEF3C7;
-      --warning-fg: #92400E;
+      --secondary-bg: #F0FDFA;
+      --secondary-fg: #0F766E;
+      --success: #059669;
+      --success-bg: #ECFDF5;
+      --success-fg: #047857;
+      --warning: #D97706;
+      --warning-bg: #FFFBEB;
+      --warning-fg: #B45309;
       --error: #DC2626;
-      --error-bg: #FEE2E2;
-      --error-fg: #991B1B;
-      --font-display: 'Mulish', 'Inter', system-ui, -apple-system, sans-serif;
-      --font-body: 'Instrument Sans', 'Inter', system-ui, -apple-system, sans-serif;
-      --font-mono: 'Spline Sans Mono', ui-monospace, 'Cascadia Code', monospace;
+      --error-bg: #FEF2F2;
+      --error-hover: #FEE2E2;
+      --error-border: #FECACA;
+      --error-fg: #B91C1C;
+      --radius-xs: 5px;
+      --radius-sm: 7px;
+      --radius-md: 9px;
+      --radius-lg: 12px;
+      --radius-pill: 9999px;
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-primary: 0 1px 2px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      --ring: 0 0 0 3px rgba(37, 99, 235, 0.16);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --font-display: 'Inter', 'Mulish', system-ui, -apple-system, sans-serif;
+      --font-body: 'Inter', 'Instrument Sans', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Spline Sans Mono', ui-monospace, 'Cascadia Code', monospace;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -42,11 +60,18 @@ export function renderHtmlApp() {
       color: var(--text);
       font-family: var(--font-body);
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 450;
       line-height: 1.5;
+      letter-spacing: -0.006em;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
-    .num, .badge, pre, code { font-variant-numeric: tabular-nums; font-weight: 800; }
+    .num, .badge, pre, code { font-variant-numeric: tabular-nums; font-weight: 600; }
+    button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
+      outline: none;
+      box-shadow: var(--ring);
+    }
+    .lucide-icon { display: block; flex-shrink: 0; }
     .vault-path { overflow-wrap: anywhere; word-break: break-word; }
     .mkt-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
     .app { display: flex; height: 100vh; overflow: hidden; }
@@ -187,40 +212,43 @@ export function renderHtmlApp() {
     .brand-mark {
       width: 28px;
       height: 28px;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       background: var(--primary);
       color: #FFFFFF;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      box-shadow: var(--shadow-primary);
     }
     .brand-text {
       font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 15px;
+      font-weight: 700;
+      font-size: 14.5px;
+      letter-spacing: -0.02em;
       color: var(--text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .icon-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--muted);
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background 120ms ease-out, color 120ms ease-out;
+      transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease);
     }
-    .icon-btn:hover { background: var(--elevated); color: var(--text); }
+    .icon-btn:hover { background: #E2E8F0; color: var(--text); border-color: var(--border-strong); }
     .nav-wrap { padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
-    .nav-divider { height: 1px; background: var(--border); margin: 8px 6px; }
+    .nav-divider { height: 1px; background: var(--border-subtle); margin: 8px 8px; }
     .nav-item {
+      position: relative;
       width: 100%;
       display: flex;
       align-items: center;
@@ -229,20 +257,41 @@ export function renderHtmlApp() {
       background: transparent;
       color: var(--muted);
       border: none;
-      border-radius: 6px;
-      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      padding: 8px 11px;
       cursor: pointer;
       font-size: 13px;
-      font-weight: 600;
-      transition: background 120ms ease-out, color 120ms ease-out;
+      font-weight: 500;
+      letter-spacing: -0.006em;
+      transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+    }
+    .nav-item::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 7px;
+      bottom: 7px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--primary);
+      transform: scaleY(0);
+      opacity: 0;
+      transition: transform 180ms var(--ease), opacity 140ms var(--ease);
     }
     .nav-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .nav-item .nav-icon { color: var(--subtle); transition: color 140ms var(--ease), transform 160ms var(--ease); }
     .nav-item:hover { background: var(--elevated); color: var(--text); }
+    .nav-item:hover .nav-icon { color: var(--text-secondary); }
     .nav-item.active {
       background: var(--primary-bg);
       color: var(--primary-fg);
-      font-weight: 700;
+      font-weight: 600;
     }
+    .nav-item.active::before { transform: scaleY(1); opacity: 1; }
+    .nav-item.active .nav-icon { color: var(--primary); }
+    .nav-item[data-view="status"].active::before { background: var(--secondary); }
+    .nav-item[data-view="status"].active { background: var(--secondary-bg); color: var(--secondary-fg); }
+    .nav-item[data-view="status"].active .nav-icon { color: var(--secondary); }
     .sidebar-footer {
       padding: 12px 14px;
       border-top: 1px solid var(--border);
@@ -258,8 +307,7 @@ export function renderHtmlApp() {
       border-radius: 9999px;
       overflow: hidden;
     }
-    }
-    .usage-mini-fill { height: 100%; background: var(--primary); width: 0%; transition: width 120ms ease-out; }
+    .usage-mini-fill { height: 100%; background: var(--primary); width: 0%; transition: width 360ms var(--ease); }
 
     /* Main Shell */
     .main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
@@ -621,41 +669,61 @@ export function renderHtmlApp() {
       border-top: 1px solid var(--border-subtle);
       flex-wrap: wrap;
     }
-    .composer-left { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .composer-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .model-select-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 0 6px 0 8px;
-      border-radius: 6px;
-      color: var(--muted);
-      transition: background 120ms ease-out, color 120ms ease-out;
+      gap: 6px;
+      padding: 0 2px 0 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      box-shadow: var(--shadow-xs);
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
     }
-    .model-select-wrap:hover { background: var(--elevated); color: var(--text); }
+    .model-select-wrap:hover { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); }
+    .model-select-wrap:focus-within { border-color: var(--primary); box-shadow: var(--ring); }
+    .model-select-wrap .nav-icon { color: var(--primary); }
     .model-select-wrap select {
-      background: transparent;
+      background-color: transparent;
       border: none;
-      padding: 6px 4px 6px 0;
+      box-shadow: none;
+      padding: 5px 8px 5px 0;
       color: inherit;
-      font-weight: 600;
+      font-weight: 550;
       font-size: 12.5px;
       cursor: pointer;
     }
-    .model-select-wrap select:focus { outline: none; }
+    .model-select-wrap select:focus, .model-select-wrap select:focus-visible { outline: none; box-shadow: none; }
     .history-count {
       font-family: var(--font-mono);
       font-size: 11px;
-      font-weight: 700;
-      color: var(--muted);
+      font-weight: 600;
+      color: var(--subtle);
     }
     .count-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       font-family: var(--font-mono);
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: var(--radius-pill);
+      background: var(--warning-bg);
       color: var(--warning-fg);
       margin-left: 2px;
     }
-    .count-inline.ok { color: var(--success-fg); }
+    .count-inline::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      background: var(--warning);
+    }
+    .count-inline.ok { background: var(--success-bg); color: var(--success-fg); }
+    .count-inline.ok::before { background: var(--success); }
     .modal .card { background: var(--elevated); border: none; }
     .skills-popover {
       display: none;
@@ -667,7 +735,8 @@ export function renderHtmlApp() {
       overflow-y: auto;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1), 0 2px 6px rgba(15, 23, 42, 0.05);
       padding: 12px;
       z-index: 20;
     }
@@ -678,50 +747,152 @@ export function renderHtmlApp() {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       padding: 6px 10px;
       font-size: 13px;
+      font-weight: 500;
       font-family: var(--font-body);
-      transition: border-color 120ms ease-out;
+      box-shadow: var(--shadow-xs);
+      transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background 140ms var(--ease);
     }
-    select:focus, input:focus { outline: none; border-color: var(--primary); }
+    select { cursor: pointer; padding-right: 10px; }
+    select:hover, input[type="text"]:hover, input[type="password"]:hover, input[type="number"]:hover { border-color: var(--border-strong); }
+    select:focus, input:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+
+    /* Button System: Primary, Secondary, Tertiary (ghost), Destructive (danger) */
     button.primary {
       background: var(--primary);
       color: #FFFFFF;
-      border: none;
-      border-radius: 6px;
-      padding: 7px 14px;
-      font-weight: 700;
+      border: 1px solid var(--primary);
+      border-radius: var(--radius-sm);
+      padding: 6.5px 14px;
+      font-weight: 600;
       font-size: 13px;
+      letter-spacing: -0.01em;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      transition: background 120ms ease-out;
+      box-shadow: var(--shadow-primary);
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 120ms var(--ease);
     }
-    button.primary:hover { background: var(--primary-hover); }
-    button.primary:disabled { opacity: 0.55; cursor: wait; }
+    button.primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+      box-shadow: 0 3px 8px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    button.primary:active:not(:disabled) {
+      background: var(--primary-active);
+      border-color: var(--primary-active);
+      transform: translateY(0.5px) scale(0.985);
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.22);
+    }
+    button.primary:disabled { opacity: 0.55; cursor: wait; box-shadow: none; }
+
+    button.secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 6px 11px;
+      font-weight: 550;
+      font-size: 12.5px;
+      letter-spacing: -0.008em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-shadow: var(--shadow-xs);
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease), transform 120ms var(--ease);
+    }
+    button.secondary:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    button.secondary:active:not(:disabled) {
+      background: var(--elevated);
+      transform: translateY(0.5px) scale(0.985);
+      box-shadow: none;
+    }
+    button.secondary.active, button.secondary[aria-expanded="true"] {
+      background: var(--primary-bg);
+      border-color: var(--primary-border);
+      color: var(--primary-fg);
+      font-weight: 600;
+    }
+    button.secondary .nav-icon { color: var(--subtle); transition: color 140ms var(--ease), transform 160ms var(--ease); }
+    button.secondary:hover .nav-icon { color: var(--text); }
+    button.secondary.active .nav-icon, button.secondary[aria-expanded="true"] .nav-icon { color: var(--primary); }
+    button.secondary:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+
     button.ghost {
-      background: transparent;
-      color: var(--muted);
-      border: none;
-      border-radius: 6px;
+      background: var(--elevated);
+      color: var(--text-secondary);
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
       padding: 6px 10px;
       font-size: 12.5px;
-      font-weight: 600;
+      font-weight: 550;
+      letter-spacing: -0.006em;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background 120ms ease-out, color 120ms ease-out;
+      transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), transform 120ms var(--ease);
     }
-    button.ghost:hover { background: var(--elevated); color: var(--text); }
-    button.ghost.active { background: var(--primary-bg); color: var(--primary-fg); font-weight: 700; }
+    button.ghost:hover:not(:disabled) { background: #E2E8F0; color: var(--text); }
+    button.ghost:active:not(:disabled) { transform: scale(0.975); }
+    button.ghost.active {
+      background: #DBEAFE;
+      border-color: var(--primary-border);
+      color: var(--primary-fg);
+      font-weight: 600;
+    }
+    button.ghost .nav-icon { transition: color 140ms var(--ease), transform 160ms var(--ease); }
+    button.ghost.active .nav-icon { color: var(--primary); }
+    button.ghost:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Semantic button color backgrounds */
+    #new-chat-btn { background: var(--primary-bg); border-color: var(--primary-border); color: var(--primary-fg); }
+    #new-chat-btn:hover { background: #DBEAFE; }
+    #new-chat-btn .nav-icon { color: var(--primary); }
+    #skills-toggle-btn { background: #EEF2FF; border-color: #C7D2FE; color: #3730A3; }
+    #skills-toggle-btn:hover, #skills-toggle-btn[aria-expanded="true"] { background: #E0E7FF; }
+    #skills-toggle-btn .nav-icon { color: #4F46E5; }
+    #open-keys-btn { background: var(--warning-bg); border-color: #FDE68A; color: var(--warning-fg); }
+    #open-keys-btn:hover { background: #FEF3C7; }
+    #open-keys-btn[data-has-keys="true"] { background: var(--success-bg); border-color: #A7F3D0; color: var(--success-fg); }
+    #open-keys-btn[data-has-keys="true"]:hover { background: #D1FAE5; }
+    #starter-chips .chip:nth-child(1) { background: #F0FDFA; color: #0F766E; }
+    #starter-chips .chip:nth-child(1):hover { background: #CCFBF1; color: #115E59; }
+    #starter-chips .chip:nth-child(2) { background: #EFF6FF; color: #1D4ED8; }
+    #starter-chips .chip:nth-child(2):hover { background: #DBEAFE; color: #1E40AF; }
+    .chat-scroll-btn { background: var(--primary-bg); border-color: var(--primary-border); color: var(--primary-fg); }
+    button[data-tone="emerald"] { background: var(--success-bg); color: var(--success-fg); }
+    button[data-tone="emerald"]:hover:not(:disabled) { background: #D1FAE5; }
+    button[data-tone="sky"] { background: #F0F9FF; color: #0369A1; }
+    button[data-tone="sky"]:hover:not(:disabled) { background: #E0F2FE; }
+    button[data-tone="indigo"] { background: #EEF2FF; color: #3730A3; }
+    button[data-tone="indigo"]:hover:not(:disabled) { background: #E0E7FF; }
+    button[data-tone="amber"] { background: var(--warning-bg); color: var(--warning-fg); }
+    button[data-tone="amber"]:hover:not(:disabled) { background: #FEF3C7; }
+    .skill-card-path {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--subtle);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     button.danger {
       background: var(--error-bg);
       color: var(--error-fg);
-      border: none;
-      border-radius: 6px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
       padding: 6px 10px;
       font-size: 12px;
       font-weight: 600;
@@ -729,9 +900,45 @@ export function renderHtmlApp() {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: filter 120ms ease-out;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), transform 120ms var(--ease);
     }
-    button.danger:hover { filter: brightness(0.96); }
+    button.danger:hover:not(:disabled) { background: var(--error-hover); border-color: var(--error-border); }
+    button.danger:active:not(:disabled) { transform: scale(0.975); }
+    button.danger:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Optical Icon Micro-Interactions */
+    button:hover .icon-refresh { transform: rotate(45deg); }
+    button:hover .icon-send { transform: translate(1.5px, -1px); }
+    button:hover .icon-arrowDown { transform: translateY(1.5px); }
+    button:hover .icon-plus { transform: scale(1.12); }
+    button.danger:hover .icon-trash, .history-del-btn:hover .lucide-icon { color: var(--error); }
+    #open-keys-btn .icon-key { color: var(--warning); }
+    #open-keys-btn[data-has-keys="true"] .icon-key { color: var(--success); }
+
+    /* Tooltips */
+    [data-tooltip] { position: relative; }
+    [data-tooltip]::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      bottom: calc(100% + 7px);
+      left: 50%;
+      transform: translateX(-50%) translateY(3px);
+      background: #0F172A;
+      color: #F8FAFC;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.25;
+      padding: 4px 8px;
+      border-radius: var(--radius-xs);
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      box-shadow: var(--shadow-sm);
+      transition: opacity 120ms ease-out, transform 120ms var(--ease);
+      z-index: 60;
+    }
+    [data-tooltip][data-tooltip-pos="bottom"]::after { bottom: auto; top: calc(100% + 7px); transform: translateX(-50%) translateY(-3px); }
+    [data-tooltip]:hover::after, [data-tooltip]:focus-visible::after { opacity: 1; transform: translateX(-50%) translateY(0); }
 
     /* Layout Containers */
     .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
@@ -872,6 +1079,76 @@ export function renderHtmlApp() {
       margin-bottom: 14px;
     }
 
+    /* Nano Micro-Animations */
+    @keyframes nanoFadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes nanoMsgIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes nanoPopIn {
+      from { opacity: 0; transform: translateY(6px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes nanoBackdropIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes nanoStatusPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.4); }
+      50% { box-shadow: 0 0 0 4px rgba(4, 120, 87, 0); }
+    }
+    .sidebar { transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .brand-mark { transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease-out; }
+    .brand-mark:hover { transform: scale(1.06) rotate(-2deg); box-shadow: 0 4px 10px rgba(79, 70, 229, 0.25); }
+    .icon-btn { transition: background 120ms ease-out, color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .icon-btn:active { transform: scale(0.9); }
+    .nav-item .nav-icon { transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .nav-item:hover .nav-icon { transform: translateX(1.5px) scale(1.06); }
+    .nav-item:active { transform: scale(0.985); }
+    .view.active { animation: nanoFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .msg { animation: nanoMsgIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .welcome h1 { animation: nanoFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .chip { transition: color 120ms ease-out, background 120ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .chip:hover { transform: translateY(-1.5px); }
+    .chip:active { transform: translateY(0) scale(0.96); }
+    button.primary, button.ghost, button.danger, .chat-scroll-btn {
+      transition: background 120ms ease-out, color 120ms ease-out, filter 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out;
+    }
+    button.primary:active:not(:disabled),
+    button.ghost:active:not(:disabled),
+    button.danger:active:not(:disabled),
+    .chat-scroll-btn:active { transform: scale(0.96); }
+    .mkt-card {
+      animation: nanoFadeUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: border-color 140ms ease-out, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease-out;
+    }
+    .mkt-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06); }
+    .mkt-icon { transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .mkt-card:hover .mkt-icon { transform: scale(1.06); }
+    .mkt-icon img { opacity: 0; transition: opacity 180ms ease-out; }
+    .mkt-icon.has-img img { opacity: 1; }
+    .skills-popover.open { transform-origin: bottom left; animation: nanoPopIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .modal-backdrop.open { animation: nanoBackdropIn 140ms ease-out both; }
+    .modal-backdrop.open .modal { animation: nanoPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .usage-mini-fill, .progress > div { transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1); }
+    #topbar-cap-count::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--success);
+      animation: nanoStatusPulse 2.2s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .view.active, .msg, .welcome h1, .mkt-card, .skills-popover.open, .modal-backdrop.open, .modal-backdrop.open .modal { animation: none; }
+      #topbar-cap-count::before { animation: none; }
+      .mkt-icon img { transition: none; }
+      .sidebar, .brand-mark, .icon-btn, .nav-item .nav-icon, .chip, button.primary, button.ghost, button.danger, .mkt-card, .mkt-icon, .usage-mini-fill, .progress > div { transition: none; }
+    }
+
     @media (max-width: 820px) {
       .app { flex-direction: column; }
       .sidebar { width: 100%; height: auto; }
@@ -888,9 +1165,9 @@ export function renderHtmlApp() {
         <div class="brand">
           <div class="brand-left">
             <div class="brand-mark" id="brand-icon-slot"></div>
-            <span class="brand-text">Agent Harness</span>
+            <span class="brand-text">EvoHarness</span>
           </div>
-          <button class="icon-btn" id="sidebar-collapse-btn" title="Toggle sidebar" aria-label="Toggle sidebar"></button>
+          <button class="icon-btn" id="sidebar-collapse-btn" data-tooltip="Toggle sidebar" data-tooltip-pos="bottom" aria-label="Toggle sidebar"></button>
         </div>
         <nav class="nav-wrap" id="nav-tabs">
           <button class="nav-item active" data-view="chat"><span class="nav-icon" data-icon="chat"></span><span class="nav-label">Chat</span></button>
@@ -898,6 +1175,7 @@ export function renderHtmlApp() {
           <button class="nav-item" data-view="models"><span class="nav-icon" data-icon="cpu"></span><span class="nav-label">Models &amp; Usage</span></button>
           <div class="nav-divider"></div>
           <button class="nav-item" data-view="installed"><span class="nav-icon" data-icon="box"></span><span class="nav-label">Installed</span></button>
+          <button class="nav-item" data-view="skills"><span class="nav-icon" data-icon="sparkles"></span><span class="nav-label">Skills</span></button>
           <button class="nav-item" data-view="vault"><span class="nav-icon" data-icon="book"></span><span class="nav-label">Memory / Vault</span></button>
           <button class="nav-item" data-view="audit"><span class="nav-icon" data-icon="shield"></span><span class="nav-label">Audit Logs</span></button>
           <div class="nav-divider"></div>
@@ -913,7 +1191,7 @@ export function renderHtmlApp() {
         </div>
       </div>
       <div class="sidebar-footer">
-        <div id="side-model-name" style="color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Harness Local</div>
+        <div id="side-model-name" style="color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">EvoHarness Local</div>
         <div class="num" id="side-usage-label">0 / 500 reqs</div>
         <div class="usage-mini-bar"><div class="usage-mini-fill" id="side-usage-fill"></div></div>
       </div>
@@ -927,7 +1205,7 @@ export function renderHtmlApp() {
           <span id="topbar-cap-count" class="badge num">0 operational</span>
         </div>
         <div class="row">
-          <button class="ghost" id="open-keys-btn">
+          <button class="secondary" id="open-keys-btn" data-tooltip="Manage API &amp; LLM provider keys" data-tooltip-pos="bottom">
             <span class="nav-icon" data-icon="key"></span>
             <span>API &amp; LLM Keys</span>
             <span id="keys-badge" class="count-inline num">0</span>
@@ -938,23 +1216,22 @@ export function renderHtmlApp() {
       <!-- CHAT VIEW -->
       <section id="view-chat" class="view active">
         <div class="chat-section-bar">
-          <button type="button" class="ghost" id="new-chat-btn"><span class="nav-icon" data-icon="plus"></span><span>New Chat</span></button>
+          <button type="button" class="secondary" id="new-chat-btn" data-tooltip="Start a new conversation" data-tooltip-pos="bottom"><span class="nav-icon" data-icon="plus"></span><span>New Chat</span></button>
           <div class="chat-section-title" id="chat-section-title">New Conversation</div>
         </div>
         <div class="chat-scroll-wrap">
           <div class="chat-scroll" id="chat-scroll">
             <div class="chat-thread" id="chat-thread">
               <div class="welcome" id="chat-welcome">
-                <h1>Agent Harness</h1>
+                <h1>EvoHarness</h1>
                 <div class="chips" id="starter-chips">
-                  <button class="chip" data-prompt="Research international remote AI internships and prepare a shortlist of suitable opportunities."><span class="nav-icon" data-icon="globe"></span><span>Research remote AI internships</span></button>
                   <button class="chip" data-prompt="Search Notion notes and send a Slack summary of MCP servers."><span class="nav-icon" data-icon="plug"></span><span>Search Notion &amp; Slack</span></button>
                   <button class="chip" data-prompt="Query our Postgres SQL database and summarize schema metrics."><span class="nav-icon" data-icon="database"></span><span>Query SQL database</span></button>
                 </div>
               </div>
             </div>
           </div>
-          <button type="button" class="chat-scroll-btn" id="chat-scroll-btn" aria-label="Scroll to latest message"><span class="nav-icon" data-icon="arrowDown"></span><span>Latest</span></button>
+          <button type="button" class="chat-scroll-btn" id="chat-scroll-btn" data-tooltip="Jump to latest" aria-label="Scroll to latest message"><span class="nav-icon" data-icon="arrowDown"></span><span>Latest</span></button>
         </div>
         <div class="composer-wrap">
           <div class="composer">
@@ -962,11 +1239,11 @@ export function renderHtmlApp() {
               <div style="font-weight:600;margin-bottom:8px;">Active Skills</div>
               <ul class="list" id="composer-skills-list"></ul>
             </div>
-            <textarea id="chat-input" placeholder="Message Agent Harness..."></textarea>
+            <textarea id="chat-input" placeholder="Message EvoHarness..."></textarea>
             <div class="composer-bar">
               <div class="composer-left">
-                <button type="button" class="ghost" id="skills-toggle-btn"><span class="nav-icon" data-icon="sliders"></span><span>Skills</span></button>
-                <label class="model-select-wrap">
+                <button type="button" class="secondary" id="skills-toggle-btn" aria-expanded="false" data-tooltip="View active skills"><span class="nav-icon" data-icon="sliders"></span><span>Skills</span></button>
+                <label class="model-select-wrap" data-tooltip="Select active model">
                   <span class="nav-icon" data-icon="cpu"></span>
                   <select id="model-select" aria-label="Select model"></select>
                 </label>
@@ -1027,10 +1304,31 @@ export function renderHtmlApp() {
           <div class="card">
             <div class="row" style="justify-content:space-between;margin-bottom:8px;">
               <h2 style="margin:0;">Installed Capabilities</h2>
-              <button class="ghost" id="refresh-installed-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+              <button class="ghost" data-tone="sky" id="refresh-installed-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
             </div>
             <ul class="list" id="installed-caps-list"></ul>
           </div>
+        </div>
+      </section>
+
+      <!-- INSTALLED SKILLS VIEW -->
+      <section id="view-skills" class="view">
+        <div class="container">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+              <div class="row">
+                <h2 style="margin:0;">Installed Skills</h2>
+                <span class="badge accent num" id="skills-total-badge">0</span>
+              </div>
+              <button class="ghost" data-tone="sky" id="refresh-skills-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+            </div>
+            <div class="row" style="margin-bottom:10px;">
+              <input id="skills-filter-input" type="text" placeholder="Filter skills by name or description..." style="flex:1;min-width:220px;" />
+            </div>
+            <div class="tab-bar" id="skills-source-tabs" style="margin-bottom:0;"></div>
+          </div>
+          <div class="muted" id="skills-status-line"></div>
+          <div class="mkt-grid" id="skills-cards-grid"></div>
         </div>
       </section>
 
@@ -1063,7 +1361,7 @@ export function renderHtmlApp() {
           <div class="card">
             <div class="row" style="justify-content:space-between;">
               <h2 style="margin:0;">Models</h2>
-              <button class="ghost" id="refresh-local-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh Local</span></button>
+              <button class="ghost" data-tone="sky" id="refresh-local-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh Local</span></button>
             </div>
             <div class="muted" id="local-probe-status" style="margin:6px 0 10px;"></div>
             <ul class="list" id="models-list"></ul>
@@ -1114,7 +1412,7 @@ export function renderHtmlApp() {
           <div class="card">
             <div class="row" style="justify-content:space-between;margin-bottom:8px;">
               <h2 style="margin:0;">Audit Logs</h2>
-              <button class="ghost" id="refresh-audit-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+              <button class="ghost" data-tone="sky" id="refresh-audit-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
             </div>
             <ul class="list" id="audit-list"></ul>
           </div>
@@ -1191,40 +1489,40 @@ export function renderHtmlApp() {
   <script>
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const ICON_PATHS = {
-      brand: ['M12 2L2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'],
-      sidebar: ['M3 3h18v18H3z', 'M9 3v18'],
-      chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
-      store: ['M3 9l2-5h14l2 5', 'M3 9h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9z'],
-      cpu: ['M9 9h6v6H9z', 'M4 4h16v16H4z'],
-      box: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z'],
-      book: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'],
-      shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
-      activity: ['M22 12h-4l-3 9L9 3l-3 9H2'],
-      key: ['M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4'],
-      plus: ['M12 5v14', 'M5 12h14'],
-      send: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4 20-7z'],
-      globe: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M2 12h20', 'M12 2a15 15 0 0 1 0 20', 'M12 2a15 15 0 0 0 0 20'],
-      database: ['M12 3c4.97 0 9 1.34 9 3s-4.03 3-9 3-9-1.34-9-3 4.03-3 9-3z', 'M3 6v6c0 1.66 4.03 3 9 3s9-1.34 9-3V6', 'M3 12v6c0 1.66 4.03 3 9 3s9-1.34 9-3v-6'],
-      plug: ['M12 22v-5', 'M9 8V2', 'M15 8V2', 'M18 8v5a6 6 0 0 1-12 0V8z'],
-      trash: ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
-      refresh: ['M23 4v6h-6', 'M1 20v-6h6', 'M3.51 9a9 9 0 0 1 14.85-3.36L23 10', 'M20.49 15a9 9 0 0 1-14.85 3.36L1 14'],
-      search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
-      eye: ['M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
-      download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
-      play: ['M5 3l14 9-14 9V3z'],
-      power: ['M18.36 6.64a9 9 0 1 1-12.73 0', 'M12 2v10'],
-      check: ['M20 6L9 17l-5-5'],
-      x: ['M18 6L6 18', 'M6 6l12 12'],
-      arrowDown: ['M12 5v14', 'M19 12l-7 7-7-7'],
-      sliders: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M1 14h6', 'M9 8h6', 'M17 16h6'],
-      grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
-      save: ['M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z', 'M17 21v-8H7v8', 'M7 3v5h8'],
-      file: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6'],
-      star: ['M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z'],
-      calendar: ['M3 6h18v15H3z', 'M16 3v4', 'M8 3v4', 'M3 10h18'],
-      wind: ['M9.59 4.59A2 2 0 1 1 11 8H2', 'M12.59 19.41A2 2 0 1 0 14 16H2', 'M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2'],
-      code: ['M16 18l6-6-6-6', 'M8 6l-6 6 6 6'],
-      sparkles: ['M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z'],
+      brand: ['M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z', 'M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12', 'M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17'],
+      sidebar: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 3v18'],
+      chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
+      store: ['m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7', 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8', 'M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4', 'M2 7h20'],
+      cpu: ['M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M9 9h6v6H9z', 'M9 1v3', 'M15 1v3', 'M9 20v3', 'M15 20v3', 'M20 9h3', 'M20 14h3', 'M1 9h3', 'M1 14h3'],
+      box: ['m7.5 4.27 9 5.15', 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'm3.3 7 8.7 5 8.7-5', 'M12 22V12'],
+      book: ['M12 7v14', 'M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z'],
+      shield: ['M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z', 'm9 12 2 2 4-4'],
+      activity: ['M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'],
+      key: ['M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z', 'M16.5 7.5h.01'],
+      plus: ['M5 12h14', 'M12 5v14'],
+      send: ['M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z', 'm21.854 2.147-10.94 10.939'],
+      globe: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20', 'M2 12h20'],
+      database: ['M3 5a9 3 0 1 0 18 0 9 3 0 1 0-18 0', 'M3 5v14a9 3 0 0 0 18 0V5', 'M3 12a9 3 0 0 0 18 0'],
+      plug: ['M12 22v-5', 'M9 8V2', 'M15 8V2', 'M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z'],
+      trash: ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2', 'M10 11v6', 'M14 11v6'],
+      refresh: ['M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5'],
+      search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'm21 21-4.3-4.3'],
+      eye: ['M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+      download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3'],
+      play: ['m6 3 14 9-14 9V3z'],
+      power: ['M12 2v10', 'M18.4 6.6a9 9 0 1 1-12.77.04'],
+      check: ['M20 6 9 17l-5-5'],
+      x: ['M18 6 6 18', 'm6 6 12 12'],
+      arrowDown: ['M12 5v14', 'm19 12-7 7-7-7'],
+      sliders: ['M21 4h-7', 'M10 4H3', 'M21 12h-9', 'M8 12H3', 'M21 20h-5', 'M12 20H3', 'M14 2v4', 'M8 10v4', 'M16 18v4'],
+      grid: ['M4 3h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 13h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z', 'M4 13h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z'],
+      save: ['M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7', 'M7 3v4a1 1 0 0 0 1 1h7'],
+      file: ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8'],
+      star: ['M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'],
+      calendar: ['M8 2v4', 'M16 2v4', 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M3 10h18'],
+      wind: ['M12.8 19.6A2 2 0 1 0 14 16H2', 'M17.5 8a2.5 2.5 0 1 1 2 4H2', 'M9.8 4.4A2 2 0 1 1 11 8H2'],
+      code: ['m18 16 4-4-4-4', 'm6 8-4 4 4 4', 'm14.5 4-5 16'],
+      sparkles: ['M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z', 'M20 3v4', 'M22 5h-4'],
     };
 
     const KNOWN_ICON_MAP = {
@@ -1307,15 +1605,18 @@ export function renderHtmlApp() {
     }
 
     function createSvgIcon(name, size = 16) {
+      const strokeWidth = size <= 14 ? '1.9' : size >= 18 ? '1.6' : '1.75';
       const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'lucide-icon icon-' + name);
       svg.setAttribute('width', String(size));
       svg.setAttribute('height', String(size));
       svg.setAttribute('viewBox', '0 0 24 24');
       svg.setAttribute('fill', 'none');
       svg.setAttribute('stroke', 'currentColor');
-      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-width', strokeWidth);
       svg.setAttribute('stroke-linecap', 'round');
       svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
       for (const d of ICON_PATHS[name] || ICON_PATHS.box) {
         const p = document.createElementNS(SVG_NS, 'path');
         p.setAttribute('d', d);
@@ -1341,6 +1642,12 @@ export function renderHtmlApp() {
       const b = document.createElement('button');
       b.type = 'button';
       if (cls) b.className = cls;
+      if (cls === 'ghost') {
+        if (iconName === 'play') b.dataset.tone = 'emerald';
+        else if (iconName === 'refresh') b.dataset.tone = 'sky';
+        else if (iconName === 'eye') b.dataset.tone = 'indigo';
+        else if (iconName === 'star' || iconName === 'shield') b.dataset.tone = 'amber';
+      }
       return setBtnContent(b, iconName, text, size);
     }
 
@@ -1557,6 +1864,7 @@ export function renderHtmlApp() {
       marketplace: 'Marketplace',
       models: 'Models & Usage',
       installed: 'Installed',
+      skills: 'Skills',
       vault: 'Memory / Vault',
       audit: 'Audit Logs',
       status: 'System Status',
@@ -1574,9 +1882,10 @@ export function renderHtmlApp() {
       btn.classList.add('active');
       const v = btn.dataset.view;
       document.getElementById('view-' + v).classList.add('active');
-      document.getElementById('topbar-title').textContent = VIEW_TITLES[v] || 'Agent Harness';
+      document.getElementById('topbar-title').textContent = VIEW_TITLES[v] || 'EvoHarness';
       if (v === 'marketplace') refreshMarketplaceView();
       if (v === 'installed') loadInstalledView();
+      if (v === 'skills') loadSkillsView();
       if (v === 'models') { loadModels(false); loadUsage(); }
       if (v === 'vault') loadVault();
       if (v === 'audit') loadAuditView();
@@ -1623,6 +1932,8 @@ export function renderHtmlApp() {
       const kb = document.getElementById('keys-badge');
       kb.textContent = String(total);
       kb.className = 'count-inline num' + (total > 0 ? ' ok' : '');
+      const okb = document.getElementById('open-keys-btn');
+      if (okb) okb.dataset.hasKeys = total > 0 ? 'true' : 'false';
 
       const llmList = document.getElementById('vault-llm-list');
       llmList.replaceChildren();
@@ -1761,12 +2072,14 @@ export function renderHtmlApp() {
       document.getElementById('chat-input').value = chip.dataset.prompt || '';
       sendChat();
     });
-    document.getElementById('skills-toggle-btn').addEventListener('click', () => {
-      document.getElementById('skills-popover').classList.toggle('open');
+    document.getElementById('skills-toggle-btn').addEventListener('click', (e) => {
+      const isOpen = document.getElementById('skills-popover').classList.toggle('open');
+      e.currentTarget.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         document.getElementById('skills-popover').classList.remove('open');
+        document.getElementById('skills-toggle-btn').setAttribute('aria-expanded', 'false');
       }
     });
     document.getElementById('model-select').addEventListener('change', (e) => {
@@ -2786,9 +3099,13 @@ export function renderHtmlApp() {
       if (res.ok) loadModels(false);
     });
 
+    state.allSkills = [];
+    state.skillsSource = 'all';
+
     async function loadPlugins() {
       const res = await fetch('/api/plugins');
       const data = await res.json();
+      state.allSkills = [...(data.inbuilt || []), ...(data.installed || [])];
       const compList = document.getElementById('composer-skills-list');
       compList.replaceChildren();
       for (const s of [...(data.inbuilt || []), ...(data.installed || []).filter((x) => x.enabled)]) {
@@ -2797,7 +3114,81 @@ export function renderHtmlApp() {
         li.appendChild(el('span', 'badge ' + (s.inbuilt ? 'accent' : 'ok'), s.inbuilt ? 'INBUILT' : 'ENABLED'));
         compList.appendChild(li);
       }
+      renderSkillsSection();
     }
+
+    async function loadSkillsView() {
+      await loadPlugins();
+    }
+
+    function renderSkillsSection() {
+      const grid = document.getElementById('skills-cards-grid');
+      const tabs = document.getElementById('skills-source-tabs');
+      const totalBadge = document.getElementById('skills-total-badge');
+      const statusLine = document.getElementById('skills-status-line');
+      const filterInput = document.getElementById('skills-filter-input');
+      if (!grid || !tabs) return;
+
+      const all = state.allSkills || [];
+      totalBadge.textContent = String(all.length);
+
+      const counts = new Map();
+      for (const s of all) {
+        const src = s.source || 'other';
+        counts.set(src, (counts.get(src) || 0) + 1);
+      }
+      tabs.replaceChildren();
+      const tabEntries = [['all', all.length], ...Array.from(counts.entries()).sort((a, b) => b[1] - a[1])];
+      for (const [src, cnt] of tabEntries) {
+        const btn = el('button', 'ghost' + (state.skillsSource === src ? ' active' : ''), src === 'all' ? 'All (' + cnt + ')' : src + ' (' + cnt + ')');
+        btn.type = 'button';
+        btn.addEventListener('click', () => {
+          state.skillsSource = src;
+          renderSkillsSection();
+        });
+        tabs.appendChild(btn);
+      }
+
+      const q = (filterInput?.value || '').trim().toLowerCase();
+      const filtered = all.filter((s) => {
+        if (state.skillsSource !== 'all' && (s.source || 'other') !== state.skillsSource) return false;
+        if (!q) return true;
+        return ((s.name || '') + ' ' + (s.description || '') + ' ' + (s.source || '')).toLowerCase().includes(q);
+      });
+
+      statusLine.textContent = filtered.length + ' of ' + all.length + ' skill(s)';
+      grid.replaceChildren();
+      for (const s of filtered) {
+        const card = el('div', 'mkt-card');
+        const head = el('div', 'mkt-card-head');
+        const icon = el('div', 'mkt-icon');
+        icon.appendChild(createSvgIcon(pickFallbackSvg(s), 18));
+        head.appendChild(icon);
+
+        const meta = el('div', '');
+        meta.style.minWidth = '0';
+        meta.appendChild(el('strong', '', s.name));
+        meta.appendChild(el('div', 'muted', s.description || 'No description'));
+        head.appendChild(meta);
+        card.appendChild(head);
+
+        const pills = el('div', 'row');
+        pills.appendChild(el('span', 'badge accent', s.inbuilt ? 'INBUILT' : (s.enabled ? 'ENABLED' : 'DISABLED')));
+        pills.appendChild(el('span', 'badge', s.source || 'custom'));
+        card.appendChild(pills);
+
+        if (s.path) {
+          card.appendChild(el('div', 'skill-card-path', s.path));
+        }
+        grid.appendChild(card);
+      }
+      if (!filtered.length) {
+        grid.appendChild(el('div', 'muted', 'No matching skills found.'));
+      }
+    }
+
+    document.getElementById('refresh-skills-btn').addEventListener('click', loadSkillsView);
+    document.getElementById('skills-filter-input').addEventListener('input', renderSkillsSection);
 
     async function loadVault() {
       const res = await fetch('/api/vault');

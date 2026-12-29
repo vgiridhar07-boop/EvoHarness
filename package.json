@@ -1,5 +1,5 @@
 {
-  "name": "harness",
+  "name": "evoharness",
   "version": "1.0.0",
   "description": "Self-evolving agentic harness with Ponytail discipline, Obsidian memory, Playwright CDP, Firecrawl research, and MCP integration.",
   "type": "module",

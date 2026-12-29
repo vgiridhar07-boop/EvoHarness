@@ -960,5 +960,5 @@ const isDirectRun =
 if (isDirectRun) {
   const ui = createUiServer();
   const { host, port } = await ui.start();
-  process.stdout.write(`Harness UI listening at http://${host}:${port}\n`);
+  process.stdout.write(`EvoHarness UI listening at http://${host}:${port}\n`);
 }

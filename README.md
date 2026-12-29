@@ -1,8 +1,16 @@
-# Harness
+# EvoHarness
 
 Self-evolving agentic harness combining **Harness2** (8 editable components), **Ponytail** engineering discipline, **AlphaEvolve** isolated Propose-Probe-Compose evolution, **Obsidian** persistent memory, **Playwright CDP** browser automation, **Firecrawl / GitHub** research, and **MCP** integration.
 
 See [docs/HARNESS.md](docs/HARNESS.md) for the full architecture, security boundaries, and module reference.
+
+## About
+
+EvoHarness was built using Google's evolving-agent workflow for self-improving AI systems:
+
+- **Google Evolving-Agent Architecture:** Built on concepts and reference workflows from [google-research/harness2](https://github.com/google-research/harness2) (8-component editable harness), [google-deepmind/alphaevolve](https://github.com/google-deepmind/alphaevolve), and [Google-Cloud-AI/alphaevolve-on-googlecloud](https://github.com/Google-Cloud-AI/alphaevolve-on-googlecloud) (isolated Propose–Probe–Compose evolution with human-approved promotion and rollback).
+- **Skill Suites & Guidelines:** Integrates [Ponytail](https://github.com/DietrichGebert/ponytail), [Obsidian Skills](https://github.com/obsidianmd/obsidian-skills), [Superpowers](https://github.com/obra/superpowers), [Karpathy Guidelines](https://github.com/multica-ai/andrej-karpathy-skills), `untangle-codebase`, and [LifeOS](https://github.com/danielmiessler/LifeOS) (`97` reusable skills).
+- **Local Control Surface:** Includes a local-only web UI (`http://127.0.0.1:3456`) with Lucide icons, tinted action buttons, nano micro-animations, chat history replay, token-generation loading states, a dedicated **Skills** browser, and a live **MCP Marketplace** with real server icons and security scanning.
 
 ## Requirements
 

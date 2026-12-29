@@ -84,7 +84,7 @@ export async function runCli(argv = process.argv.slice(2), deps = {}) {
         stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       } else {
         stdout.write(
-          `Harness ${status.name}@${status.version} | ponytail=${status.ponytailMode} | skills=${status.skillsCount} | tools=${status.toolsCount} | vault=${status.vaultPath} | auditEvents=${status.auditEventCount}\n`
+          `EvoHarness ${status.name}@${status.version} | ponytail=${status.ponytailMode} | skills=${status.skillsCount} | tools=${status.toolsCount} | vault=${status.vaultPath} | auditEvents=${status.auditEventCount}\n`
         );
       }
       return { exitCode: 0, data: status };

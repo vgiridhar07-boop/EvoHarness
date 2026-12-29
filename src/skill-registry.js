@@ -22,6 +22,10 @@ export const DEFAULT_UNTANGLE_SKILLS_DIR = path.resolve(
   process.cwd(),
   'references/untangle-codebase'
 );
+export const DEFAULT_LIFEOS_SKILLS_DIR = path.resolve(
+  process.cwd(),
+  'references/LifeOS/LifeOS/install/skills'
+);
 
 /**
  * Parses YAML-like frontmatter from a SKILL.md file without external dependencies.
@@ -129,13 +133,14 @@ export class SkillRegistry {
     this.superpowersSkillsDir = options.superpowersSkillsDir ?? DEFAULT_SUPERPOWERS_SKILLS_DIR;
     this.karpathySkillsDir = options.karpathySkillsDir ?? DEFAULT_KARPATHY_SKILLS_DIR;
     this.untangleSkillsDir = options.untangleSkillsDir ?? DEFAULT_UNTANGLE_SKILLS_DIR;
+    this.lifeOsSkillsDir = options.lifeOsSkillsDir ?? DEFAULT_LIFEOS_SKILLS_DIR;
     this.entries = new Map();
     this.mcpTools = options.mcpTools ?? [];
     this.localTools = options.localTools ?? [];
   }
 
   /**
-   * Loads Ponytail skills, Obsidian skills, Superpowers skills, Karpathy guidelines skills, Untangle skills, and configured MCP/local tools.
+   * Loads Ponytail skills, Obsidian skills, Superpowers skills, Karpathy guidelines skills, Untangle skills, LifeOS skills, and configured MCP/local tools.
    * @returns {this}
    */
   loadAll() {
@@ -144,6 +149,7 @@ export class SkillRegistry {
     this.loadSuperpowersSkills();
     this.loadKarpathySkills();
     this.loadUntangleSkills();
+    this.loadLifeOsSkills();
     this.loadConfiguredTools();
     return this;
   }
@@ -292,6 +298,44 @@ export class SkillRegistry {
     };
     this.register(entry);
     return [entry];
+  }
+
+  /**
+   * Loads LifeOS skills from references/LifeOS/LifeOS/install/skills/*.
+   */
+  loadLifeOsSkills() {
+    if (!this.lifeOsSkillsDir || !fs.existsSync(this.lifeOsSkillsDir)) {
+      return [];
+    }
+
+    const loaded = [];
+    for (const dirent of fs.readdirSync(this.lifeOsSkillsDir, { withFileTypes: true })) {
+      if (!dirent.isDirectory()) continue;
+      const skillFile = path.join(this.lifeOsSkillsDir, dirent.name, 'SKILL.md');
+      if (!fs.existsSync(skillFile)) continue;
+
+      const raw = fs.readFileSync(skillFile, 'utf8');
+      const { frontmatter } = parseSkillFrontmatter(raw);
+      const name = frontmatter.name || dirent.name;
+      if (this.entries.has(name)) continue;
+
+      const description = frontmatter.description || `LifeOS skill: ${name}`;
+      const entry = {
+        name,
+        kind: 'skill',
+        source: 'lifeos',
+        path: skillFile,
+        description,
+        license: frontmatter.license || 'MIT',
+        capabilities: inferCapabilities(name, description),
+        installed: true,
+        requiresApproval: false,
+        compatible: true,
+      };
+      this.register(entry);
+      loaded.push(entry);
+    }
+    return loaded;
   }
 
   /**

@@ -191,7 +191,7 @@ test('HarnessOrchestrator runs end-to-end pipeline, evolution, rollback, and Obs
     assert.equal(result.persistedNotes.lessonNote.frontmatter.status, 'verified');
 
     const status = orchestrator.getStatus();
-    assert.equal(status.name, 'harness');
+    assert.equal(status.name, 'evoharness');
     assert.equal(status.skillsCount > 0, true);
 
     const rollbackRes = await orchestrator.rollback(result.evolution.candidate, {
@@ -247,7 +247,7 @@ test('CLI supports status, discover, run, evolve, and rollback commands', async 
     const out1 = makeStreamCapture();
     const resStatus = await runCli(['status', '--json'], { orchestrator, stdout: out1.stream });
     assert.equal(resStatus.exitCode, 0);
-    assert.equal(JSON.parse(out1.text()).name, 'harness');
+    assert.equal(JSON.parse(out1.text()).name, 'evoharness');
 
     const out2 = makeStreamCapture();
     const resDiscover = await runCli(['discover', 'mcp-tools', '--json'], {
