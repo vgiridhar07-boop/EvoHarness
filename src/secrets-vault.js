@@ -8,14 +8,110 @@ export const DEFAULT_VAULT_PATH = 'secrets.vault.enc.json';
 export const DEFAULT_MASTER_KEY_PATH = '.vault-master.key';
 
 export const LLM_PROVIDERS = Object.freeze({
-  openai: { name: 'OpenAI', defaultBaseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o' },
-  anthropic: { name: 'Anthropic', defaultBaseUrl: 'https://api.anthropic.com/v1', defaultModel: 'claude-sonnet-4-20250514' },
-  google_gemini: { name: 'Google Gemini', defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-3.5-flash-lite' },
-  openrouter: { name: 'OpenRouter', defaultBaseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'openrouter/auto' },
-  groq: { name: 'Groq', defaultBaseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' },
-  mistral: { name: 'Mistral', defaultBaseUrl: 'https://api.mistral.ai/v1', defaultModel: 'mistral-large-latest' },
-  azure_openai: { name: 'Azure OpenAI', defaultBaseUrl: '', defaultModel: 'gpt-4o' },
-  custom_openai: { name: 'Custom OpenAI-Compatible', defaultBaseUrl: '', defaultModel: '' },
+  google_gemini: {
+    name: 'Google Gemini',
+    category: 'google',
+    adapter: 'gemini',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    defaultModel: 'gemini-4-neon',
+    apiKeyEnv: 'GEMINI_API_KEY',
+  },
+  xai: {
+    name: 'xAI (Grok)',
+    category: 'xai',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    defaultModel: 'grok-4.7',
+    apiKeyEnv: 'XAI_API_KEY',
+  },
+  openai: {
+    name: 'OpenAI (ChatGPT)',
+    category: 'openai',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-6.2-sol',
+    apiKeyEnv: 'OPENAI_API_KEY',
+  },
+  anthropic: {
+    name: 'Anthropic (Claude)',
+    category: 'anthropic',
+    adapter: 'anthropic',
+    defaultBaseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-5-6',
+    apiKeyEnv: 'ANTHROPIC_API_KEY',
+  },
+  openrouter: {
+    name: 'OpenRouter',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openrouter/auto',
+    apiKeyEnv: 'OPENROUTER_API_KEY',
+  },
+  groq: {
+    name: 'Groq',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'meta-llama/llama-4-maverick-17b-128e-instruct',
+    apiKeyEnv: 'GROQ_API_KEY',
+  },
+  together: {
+    name: 'Together AI',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.together.xyz/v1',
+    defaultModel: 'deepseek-ai/DeepSeek-V4-Pro',
+    apiKeyEnv: 'TOGETHER_API_KEY',
+  },
+  fireworks: {
+    name: 'Fireworks AI',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.fireworks.ai/inference/v1',
+    defaultModel: 'accounts/fireworks/models/deepseek-v4-pro',
+    apiKeyEnv: 'FIREWORKS_API_KEY',
+  },
+  deepinfra: {
+    name: 'DeepInfra',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.deepinfra.com/v1/openai',
+    defaultModel: 'deepseek-ai/DeepSeek-V4-Pro',
+    apiKeyEnv: 'DEEPINFRA_API_KEY',
+  },
+  huggingface: {
+    name: 'Hugging Face',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://router.huggingface.co/v1',
+    defaultModel: 'deepseek-ai/DeepSeek-V4-Pro',
+    apiKeyEnv: 'HF_TOKEN',
+  },
+  mistral: {
+    name: 'Mistral',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: 'https://api.mistral.ai/v1',
+    defaultModel: 'mistral-large-latest',
+    apiKeyEnv: 'MISTRAL_API_KEY',
+  },
+  azure_openai: {
+    name: 'Azure OpenAI',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: '',
+    defaultModel: 'gpt-6.2-sol',
+    apiKeyEnv: 'AZURE_OPENAI_API_KEY',
+  },
+  custom_openai: {
+    name: 'Custom OpenAI-Compatible',
+    category: 'opensource',
+    adapter: 'openai-compatible',
+    defaultBaseUrl: '',
+    defaultModel: '',
+    apiKeyEnv: '',
+  },
 });
 
 export const API_KEY_PRESETS = Object.freeze([
@@ -76,6 +172,7 @@ export class SecretsVault {
       version: 1,
       llmProviders: {},
       apiKeys: {},
+      profileKeys: {},
     };
   }
 
@@ -103,6 +200,7 @@ export class SecretsVault {
       version: state.version ?? 1,
       llmProviders: state.llmProviders ?? {},
       apiKeys: state.apiKeys ?? {},
+      profileKeys: state.profileKeys ?? {},
     };
   }
 
@@ -140,6 +238,9 @@ export class SecretsVault {
     for (const entry of Object.values(state.apiKeys)) {
       if (entry?.value) secrets.push(entry.value);
     }
+    for (const entry of Object.values(state.profileKeys || {})) {
+      if (entry?.apiKey) secrets.push(entry.apiKey);
+    }
     return secrets;
   }
 
@@ -167,15 +268,21 @@ export class SecretsVault {
     apiKey,
     baseUrl,
     modelId,
+    label,
+    customHeaders,
     isDefault = false,
     isFallback = false,
     agentOverrides = {},
   }) {
     const id = LlmProviderIdSchema.parse(providerId);
-    if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
+    const state = this.#readState();
+    const existing = state.llmProviders[id];
+    const resolvedKey = typeof apiKey === 'string' && apiKey.trim()
+      ? apiKey.trim()
+      : existing?.apiKey || '';
+    if (!resolvedKey) {
       throw new Error('apiKey is required');
     }
-    const state = this.#readState();
     const now = new Date().toISOString();
     const preset = LLM_PROVIDERS[id];
 
@@ -186,21 +293,23 @@ export class SecretsVault {
       for (const p of Object.values(state.llmProviders)) p.isFallback = false;
     }
 
-    const existing = state.llmProviders[id];
     state.llmProviders[id] = {
       providerId: id,
-      name: preset.name,
-      apiKey: apiKey.trim(),
-      maskedPreview: maskSecret(apiKey.trim()),
-      baseUrl: baseUrl ?? existing?.baseUrl ?? preset.defaultBaseUrl,
-      modelId: modelId ?? existing?.modelId ?? preset.defaultModel,
+      name: (typeof label === 'string' && label.trim()) ? label.trim() : (existing?.name || preset.name),
+      apiKey: resolvedKey,
+      maskedPreview: maskSecret(resolvedKey),
+      baseUrl: baseUrl !== undefined ? baseUrl : (existing?.baseUrl ?? preset.defaultBaseUrl),
+      modelId: modelId !== undefined ? modelId : (existing?.modelId ?? preset.defaultModel),
+      customHeaders: customHeaders && typeof customHeaders === 'object' ? customHeaders : (existing?.customHeaders ?? {}),
       isDefault: Boolean(isDefault || existing?.isDefault),
       isFallback: Boolean(isFallback || existing?.isFallback),
       agentOverrides: { ...(existing?.agentOverrides ?? {}), ...agentOverrides },
-      status: 'untested',
+      status: apiKey && apiKey.trim() ? 'untested' : (existing?.status ?? 'untested'),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       lastVerifiedAt: existing?.lastVerifiedAt ?? null,
+      lastLatencyMs: existing?.lastLatencyMs ?? null,
+      lastError: existing?.lastError ?? null,
     };
 
     this.#writeState(state);
@@ -219,7 +328,56 @@ export class SecretsVault {
       apiKey: saved.apiKey,
       baseUrl: saved.baseUrl || preset.defaultBaseUrl,
       modelId: saved.modelId || preset.defaultModel,
+      customHeaders: saved.customHeaders || {},
     };
+  }
+
+  // --- Dedicated Per-Profile Encrypted API Keys ---
+
+  setProfileKey(profileId, apiKey) {
+    const cleanId = String(profileId || '').trim();
+    if (!cleanId) throw new Error('profileId is required');
+    if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
+      throw new Error('apiKey is required');
+    }
+    const state = this.#readState();
+    state.profileKeys[cleanId] = {
+      profileId: cleanId,
+      apiKey: apiKey.trim(),
+      maskedPreview: maskSecret(apiKey.trim()),
+      updatedAt: new Date().toISOString(),
+    };
+    this.#writeState(state);
+    this.#audit({ eventType: 'vault_profile_key_set', profileId: cleanId });
+    return { profileId: cleanId, configured: true, maskedPreview: state.profileKeys[cleanId].maskedPreview };
+  }
+
+  getProfileKey(profileId) {
+    const cleanId = String(profileId || '').trim();
+    if (!cleanId) return null;
+    const state = this.#readState();
+    return state.profileKeys[cleanId]?.apiKey || null;
+  }
+
+  getProfileKeyMeta(profileId) {
+    const cleanId = String(profileId || '').trim();
+    if (!cleanId) return { configured: false, maskedPreview: null };
+    const state = this.#readState();
+    const entry = state.profileKeys[cleanId];
+    return {
+      configured: Boolean(entry?.apiKey),
+      maskedPreview: entry?.maskedPreview || null,
+    };
+  }
+
+  deleteProfileKey(profileId) {
+    const cleanId = String(profileId || '').trim();
+    const state = this.#readState();
+    if (!state.profileKeys[cleanId]) return { deleted: false, profileId: cleanId };
+    delete state.profileKeys[cleanId];
+    this.#writeState(state);
+    this.#audit({ eventType: 'vault_profile_key_deleted', profileId: cleanId });
+    return { deleted: true, profileId: cleanId };
   }
 
   deleteLlmKey(providerId) {
@@ -266,11 +424,16 @@ export class SecretsVault {
       const saved = state.llmProviders[id];
       return {
         providerId: id,
-        name: preset.name,
+        name: saved?.name || preset.name,
+        category: preset.category || 'opensource',
+        adapter: preset.adapter || 'openai-compatible',
+        apiKeyEnv: preset.apiKeyEnv || null,
         configured: Boolean(saved),
         maskedPreview: saved ? saved.maskedPreview : null,
         baseUrl: saved?.baseUrl ?? preset.defaultBaseUrl,
+        defaultBaseUrl: preset.defaultBaseUrl,
         modelId: saved?.modelId ?? preset.defaultModel,
+        customHeaders: saved?.customHeaders ?? {},
         isDefault: Boolean(saved?.isDefault),
         isFallback: Boolean(saved?.isFallback),
         agentOverrides: saved?.agentOverrides ?? {},
@@ -278,6 +441,8 @@ export class SecretsVault {
         createdAt: saved?.createdAt ?? null,
         updatedAt: saved?.updatedAt ?? null,
         lastVerifiedAt: saved?.lastVerifiedAt ?? null,
+        lastLatencyMs: saved?.lastLatencyMs ?? null,
+        lastError: saved?.lastError ?? null,
       };
     });
   }
@@ -287,29 +452,33 @@ export class SecretsVault {
     const state = this.#readState();
     const entry = state.llmProviders[id];
     if (!entry) {
-      return { providerId: id, status: 'untested', error: 'Not configured' };
+      return { providerId: id, status: 'untested', latencyMs: null, error: 'Not configured' };
     }
     if (typeof this.fetchImpl !== 'function') {
-      return { providerId: id, status: 'untested', error: 'fetch unavailable' };
+      return { providerId: id, status: 'untested', latencyMs: null, error: 'fetch unavailable' };
     }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.testTimeoutMs);
+    const started = Date.now();
     let status = 'invalid';
     let httpStatus = null;
     let error = null;
 
     try {
       const base = (entry.baseUrl || LLM_PROVIDERS[id].defaultBaseUrl).replace(/\/$/, '');
+      if (!base) {
+        return { providerId: id, status: 'invalid', latencyMs: 0, error: 'Base URL is required for this provider.' };
+      }
       let url = `${base}/models`;
-      let headers = { Authorization: `Bearer ${entry.apiKey}` };
+      let headers = { Authorization: `Bearer ${entry.apiKey}`, ...(entry.customHeaders || {}) };
 
       if (id === 'anthropic') {
         url = `${base}/models`;
-        headers = { 'x-api-key': entry.apiKey, 'anthropic-version': '2023-06-01' };
+        headers = { 'x-api-key': entry.apiKey, 'anthropic-version': '2023-06-01', ...(entry.customHeaders || {}) };
       } else if (id === 'google_gemini') {
         url = `${base}/models?key=${encodeURIComponent(entry.apiKey)}`;
-        headers = {};
+        headers = { ...(entry.customHeaders || {}) };
       }
 
       const res = await this.fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
@@ -319,6 +488,9 @@ export class SecretsVault {
       } else if (res.status === 429) {
         status = 'rate_limited';
         error = 'Rate limited (HTTP 429)';
+      } else if (res.status === 401 || res.status === 403) {
+        status = 'invalid';
+        error = `Invalid API key or forbidden (HTTP ${res.status})`;
       } else {
         status = 'invalid';
         error = `HTTP ${res.status}`;
@@ -330,16 +502,21 @@ export class SecretsVault {
       clearTimeout(timer);
     }
 
+    const latencyMs = Date.now() - started;
     const now = new Date().toISOString();
     entry.status = status;
     entry.lastVerifiedAt = now;
+    entry.lastLatencyMs = latencyMs;
+    entry.lastError = error;
     entry.updatedAt = now;
     this.#writeState(state);
-    this.#audit({ eventType: 'vault_llm_key_tested', providerId: id, status, httpStatus });
+    this.#audit({ eventType: 'vault_llm_key_tested', providerId: id, status, httpStatus, latencyMs });
 
     return {
       providerId: id,
       status,
+      latencyMs,
+      httpStatus,
       lastVerifiedAt: now,
       error,
     };

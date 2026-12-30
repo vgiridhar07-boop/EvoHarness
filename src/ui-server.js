@@ -20,7 +20,7 @@ import {
   evaluateSkillResolutionGate,
   RESOLUTION_TYPES,
 } from './skill-resolution-gate.js';
-import { readAuditLog, redactSecrets, ROLE_TOOL_ALLOWLISTS } from './security.js';
+import { readAuditLog, redactSecrets, redactSensitiveData, ROLE_TOOL_ALLOWLISTS } from './security.js';
 import { renderHtmlApp } from './ui-client.js';
 
 const RunRequestSchema = z.object({
@@ -31,6 +31,8 @@ const RunRequestSchema = z.object({
 
 const ChatRequestSchema = z.object({
   modelId: z.string().trim().min(1).default('harness-local'),
+  profileId: z.string().trim().nullable().optional(),
+  role: z.string().trim().nullable().optional(),
   messages: z
     .array(
       z.object({
@@ -386,6 +388,20 @@ export function createUiServer(options = {}) {
     const recentActivity = events.slice(-10).reverse().map((ev) => ({
       eventType: ev.eventType || 'event',
       timestamp: ev.timestamp || null,
+      taskId: ev.taskId || ev.runId || null,
+      capabilityId: ev.capabilityId || null,
+      resolution: ev.resolution || null,
+      targetView:
+        ev.eventType === 'orchestrator_run_complete' || ev.eventType?.startsWith('agent_')
+          ? 'agents'
+          : ev.eventType?.startsWith('skill_gate')
+            ? 'skills'
+            : ev.eventType?.startsWith('marketplace')
+              ? 'installed'
+              : ev.eventType === 'research_report'
+                ? 'vault'
+                : 'audit',
+      details: redactSensitiveData(ev),
       summary:
         ev.eventType === 'orchestrator_run_complete'
           ? `Task ${ev.taskId || ev.runId} ${ev.auditPassed === false ? 'failed audit' : 'completed'}`
@@ -427,12 +443,14 @@ export function createUiServer(options = {}) {
         name: 'GitHub',
         status: hasGithub ? 'connected' : 'not_configured',
         detail: hasGithub ? 'Token set' : 'Not Configured',
+        configKey: 'GITHUB_TOKEN',
       },
       {
         id: 'firecrawl',
         name: 'Firecrawl',
         status: hasFirecrawl ? 'connected' : 'not_configured',
         detail: hasFirecrawl ? 'API key set' : 'Not Configured',
+        configKey: 'FIRECRAWL_API_KEY',
       },
       {
         id: 'mcp',
@@ -443,6 +461,9 @@ export function createUiServer(options = {}) {
             ? 'connected'
             : 'not_configured',
         detail: mcpCaps.length > 0 ? `${operationalMcp} / ${mcpCaps.length} active` : '0 installed',
+        mcpTotal: mcpCaps.length,
+        mcpActive: operationalMcp,
+        primaryMcpId: mcpCaps[0]?.id || null,
       },
       {
         id: 'browser',
@@ -455,6 +476,7 @@ export function createUiServer(options = {}) {
         name: 'Obsidian / Vault',
         status: vaultExists ? 'connected' : 'error',
         detail: vaultExists ? `${vaultFiles.length} notes` : 'Vault missing',
+        notesCount: vaultFiles.length,
       },
     ];
 
@@ -898,7 +920,7 @@ export function createUiServer(options = {}) {
           });
         }
 
-        const { modelId, messages, activeSkills } = parsed.data;
+        const { modelId, profileId, role, messages, activeSkills } = parsed.data;
         const localInventory =
           typeof orchestrator.registry?.getUnifiedLocalInventory === 'function'
             ? orchestrator.registry.getUnifiedLocalInventory({
@@ -908,12 +930,20 @@ export function createUiServer(options = {}) {
               })
             : [];
         const systemPrompt = buildSystemPrompt(pluginStore, activeSkills, localInventory);
-        const chatRes = await modelManager.chatWithModel({
-          modelId,
-          messages,
-          systemPrompt,
-          skills: activeSkills,
-        });
+        const chatRes = profileId
+          ? await modelManager.chatWithProfile({
+              profileId,
+              role,
+              messages,
+              systemPrompt,
+              skills: activeSkills,
+            })
+          : await modelManager.chatWithModel({
+              modelId,
+              messages,
+              systemPrompt,
+              skills: activeSkills,
+            });
 
         if (chatRes?.delegateToOrchestrator) {
           const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
@@ -943,9 +973,10 @@ export function createUiServer(options = {}) {
             // For general_qa when a default LLM key is configured, answer directly with that model (0 registry calls)
             if (intentResult.intent === INTENT_TYPES.GENERAL_QA && hasLlmKey && badge.defaultProvider) {
               const providerToModel = {
-                google_gemini: 'gemini:gemini-3.5-flash-lite',
-                openai: 'openai:gpt-4o',
-                anthropic: 'anthropic:claude-sonnet-4-20250514',
+                google_gemini: 'gemini:gemini-4-neon',
+                xai: 'xai:grok-4.7',
+                openai: 'openai:gpt-6.2-sol',
+                anthropic: 'anthropic:claude-sonnet-5-6',
                 openrouter: 'openrouter:auto',
               };
               const targetModelId = providerToModel[badge.defaultProvider];
@@ -1169,6 +1200,79 @@ export function createUiServer(options = {}) {
               : null,
           },
         });
+      }
+
+      // --- Providers, Live Model Discovery, Custom Models & Multi-Profile Sub-Configurations ---
+      if (req.method === 'GET' && pathname === '/api/providers') {
+        return respond(res, 200, modelManager.getProvidersOverview());
+      }
+
+      const fetchModelsMatch = pathname.match(/^\/api\/providers\/([^/]+)\/models\/fetch$/);
+      if (req.method === 'POST' && fetchModelsMatch) {
+        const providerId = decodeURIComponent(fetchModelsMatch[1]);
+        const result = await modelManager.fetchLiveModels(providerId);
+        return respond(res, result.ok ? 200 : 400, result);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/models/custom/update') {
+        const body = await readJsonBody(req);
+        if (!body?.id) return respond(res, 400, { error: 'id is required' });
+        const result = modelManager.updateCustomModel(body.id, body);
+        return respond(res, result.ok ? 200 : 404, result);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/models/override') {
+        const body = await readJsonBody(req);
+        try {
+          return respond(res, 200, modelManager.overrideModelDisplay(body));
+        } catch (err) {
+          return respond(res, 400, { error: err?.message || 'Invalid model override' });
+        }
+      }
+
+      if (req.method === 'GET' && pathname === '/api/profiles') {
+        return respond(res, 200, modelManager.listProfiles());
+      }
+
+      if (req.method === 'POST' && pathname === '/api/profiles') {
+        const body = await readJsonBody(req);
+        try {
+          const profile = modelManager.createProfile(body);
+          return respond(res, 201, { ok: true, profile });
+        } catch (err) {
+          return respond(res, 400, { error: err?.message || 'Invalid profile' });
+        }
+      }
+
+      const profDupMatch = pathname.match(/^\/api\/profiles\/([^/]+)\/duplicate$/);
+      if (req.method === 'POST' && profDupMatch) {
+        const id = decodeURIComponent(profDupMatch[1]);
+        const resDup = modelManager.duplicateProfile(id);
+        return respond(res, resDup.ok ? 201 : 404, resDup);
+      }
+
+      const profActMatch = pathname.match(/^\/api\/profiles\/([^/]+)\/activate$/);
+      if (req.method === 'POST' && profActMatch) {
+        const id = decodeURIComponent(profActMatch[1]);
+        const resAct = modelManager.setActiveProfile(id);
+        return respond(res, resAct.ok ? 200 : 404, resAct);
+      }
+
+      const profIdMatch = pathname.match(/^\/api\/profiles\/([^/]+)$/);
+      if (req.method === 'PUT' && profIdMatch) {
+        const id = decodeURIComponent(profIdMatch[1]);
+        const body = await readJsonBody(req);
+        try {
+          const resUp = modelManager.updateProfile(id, body);
+          return respond(res, resUp.ok ? 200 : 404, resUp);
+        } catch (err) {
+          return respond(res, 400, { error: err?.message || 'Invalid profile update' });
+        }
+      }
+      if (req.method === 'DELETE' && profIdMatch) {
+        const id = decodeURIComponent(profIdMatch[1]);
+        const resDel = modelManager.deleteProfile(id);
+        return respond(res, resDel.deleted ? 200 : 404, resDel);
       }
 
       if (req.method === 'GET' && pathname === '/api/models') {

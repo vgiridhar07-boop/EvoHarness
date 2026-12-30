@@ -1079,10 +1079,29 @@ export function renderHtmlApp() {
       margin-bottom: 14px;
     }
 
-    /* Nano Micro-Animations */
+    /* Refined Nano / Micro-Animations */
     @keyframes nanoFadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes nanoSlideInRight {
+      from { opacity: 0; transform: translateX(-6px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes nanoBarGrow {
+      from { transform: scaleY(0.15); opacity: 0.4; }
+      to { transform: scaleY(1); opacity: 1; }
+    }
+    @keyframes nanoAntennaPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    @keyframes nanoBellTilt {
+      0% { transform: rotate(0deg); }
+      25% { transform: rotate(-10deg); }
+      55% { transform: rotate(8deg); }
+      80% { transform: rotate(-4deg); }
+      100% { transform: rotate(0deg); }
     }
     @keyframes nanoMsgIn {
       from { opacity: 0; transform: translateY(8px) scale(0.99); }
@@ -1097,30 +1116,122 @@ export function renderHtmlApp() {
       to { opacity: 1; }
     }
     @keyframes nanoStatusPulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(4, 120, 87, 0.4); }
-      50% { box-shadow: 0 0 0 4px rgba(4, 120, 87, 0); }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35); }
+      50% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0); }
+    }
+    @keyframes nanoRunPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4); }
+      50% { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0); }
+    }
+    @keyframes nanoPopBadge {
+      0% { transform: scale(0.8); }
+      60% { transform: scale(1.08); }
+      100% { transform: scale(1); }
     }
     .sidebar { transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1); }
-    .brand-mark { transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease-out; }
-    .brand-mark:hover { transform: scale(1.06) rotate(-2deg); box-shadow: 0 4px 10px rgba(79, 70, 229, 0.25); }
-    .icon-btn { transition: background 120ms ease-out, color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1); }
-    .icon-btn:active { transform: scale(0.9); }
-    .nav-item .nav-icon { transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .brand-logo-wrap svg, .chat-logo-svg { transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .brand-left:hover .brand-logo-wrap svg,
+    .chat-brand-hero:hover .chat-logo-svg,
+    .chat-bar-brand:hover .chat-logo-svg { transform: scale(1.06) translateY(-1px); }
+    .evo-antenna-tip { animation: nanoAntennaPulse 3.4s ease-in-out infinite; }
+    .chat-brand-hero {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      animation: nanoFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .chat-brand-hero h1 { margin: 0; }
+    .chat-bar-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      font-size: 13.5px;
+      color: #0F172A;
+      letter-spacing: -0.02em;
+      padding-right: 10px;
+      border-right: 1px solid #E2E8F0;
+      flex-shrink: 0;
+    }
+    .icon-btn { transition: background 130ms ease-out, color 130ms ease-out, border-color 130ms ease-out, transform 130ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .icon-btn:active { transform: scale(0.92); }
+    #topbar-notif-btn:hover .lucide-icon { animation: nanoBellTilt 380ms cubic-bezier(0.22, 1, 0.36, 1); transform-origin: top center; }
+    .notif-badge { animation: nanoPopBadge 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .status-dot.healthy, .status-dot.connected { animation: nanoStatusPulse 2.6s ease-in-out infinite; }
+    .status-dot.running { animation: nanoRunPulse 1.3s ease-in-out infinite; }
+    .nav-item .nav-icon { transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1); }
     .nav-item:hover .nav-icon { transform: translateX(1.5px) scale(1.06); }
-    .nav-item:active { transform: scale(0.985); }
-    .view.active { animation: nanoFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .nav-item:active { transform: scale(0.98); }
+    .view.active { animation: nanoFadeUp 190ms cubic-bezier(0.22, 1, 0.36, 1) both; }
     .msg { animation: nanoMsgIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
     .welcome h1 { animation: nanoFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-    .chip { transition: color 120ms ease-out, background 120ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
-    .chip:hover { transform: translateY(-1.5px); }
+    .chip { transition: color 130ms ease-out, background 130ms ease-out, border-color 130ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease-out; }
+    .chip:hover { transform: translateY(-1.5px); box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05); }
     .chip:active { transform: translateY(0) scale(0.96); }
-    button.primary, button.ghost, button.danger, .chat-scroll-btn {
-      transition: background 120ms ease-out, color 120ms ease-out, filter 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out;
+    button.primary, button.secondary, button.ghost, button.danger, .chat-scroll-btn, .prov-tab {
+      transition: background 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out, box-shadow 130ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease-out;
     }
     button.primary:active:not(:disabled),
+    button.secondary:active:not(:disabled),
     button.ghost:active:not(:disabled),
     button.danger:active:not(:disabled),
-    .chat-scroll-btn:active { transform: scale(0.96); }
+    .chat-scroll-btn:active,
+    .prov-tab:active { transform: scale(0.97); }
+    .prov-tab:hover { transform: translateY(-1px); }
+    .dash-link-btn { transition: background 130ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .dash-link-btn:hover { transform: translateX(2px); }
+    .kpi-card {
+      animation: nanoFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: border-color 150ms ease-out, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease-out;
+    }
+    .kpi-card:nth-child(1) { animation-delay: 0ms; }
+    .kpi-card:nth-child(2) { animation-delay: 30ms; }
+    .kpi-card:nth-child(3) { animation-delay: 60ms; }
+    .kpi-card:nth-child(4) { animation-delay: 90ms; }
+    .kpi-card:nth-child(5) { animation-delay: 120ms; }
+    .kpi-card:hover { transform: translateY(-1.5px); border-color: #CBD5E1; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05); }
+    .kpi-badge { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .kpi-card:hover .kpi-badge { transform: scale(1.07); }
+    .dash-card {
+      animation: nanoFadeUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: border-color 150ms ease-out, box-shadow 160ms ease-out;
+    }
+    .dash-card:hover { border-color: #CBD5E1; box-shadow: 0 3px 10px rgba(15, 23, 42, 0.045); }
+    .agent-tile, .health-tile {
+      transition: border-color 140ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease-out;
+    }
+    .agent-tile:hover, .health-tile:hover { transform: translateY(-1px); border-color: #CBD5E1; background: #FFFFFF; }
+    .usage-chart rect { transform-box: fill-box; transform-origin: bottom; animation: nanoBarGrow 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .usage-ring-wrap svg circle:last-child { transition: stroke-dashoffset 520ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .kpi-spark { animation: nanoFadeUp 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .activity-item, .resource-item {
+      border-radius: 6px;
+      padding: 2px 4px;
+      margin: -2px -4px;
+      transition: background 120ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: nanoSlideInRight 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .activity-item:hover, .resource-item:hover { background: #F8FAFC; transform: translateX(2px); }
+    .resource-item .resource-left svg { transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .resource-item:hover .resource-left svg { transform: scale(1.1); }
+    .hier-tree-node, .hier-task-card, .hier-msg-item {
+      animation: nanoFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: border-color 140ms ease-out, background 140ms ease-out, box-shadow 140ms ease-out;
+    }
+    .hier-task-card:hover, .hier-msg-item:hover { border-color: #CBD5E1; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); }
+    .hier-status { transition: background 180ms ease-out, color 180ms ease-out; }
+    .hier-status.running { animation: nanoRunPulse 1.4s ease-in-out infinite; }
+    .model-row, .profile-card {
+      animation: nanoFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: border-color 140ms ease-out, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease-out, background 140ms ease-out;
+    }
+    .model-row:hover { border-color: #CBD5E1; background: #F8FAFC; }
+    .profile-card:hover { transform: translateY(-1.5px); border-color: #CBD5E1; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05); }
+    .global-search-dropdown.open { transform-origin: top center; animation: nanoPopIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .search-res-btn { transition: background 120ms ease-out, color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .search-res-btn:hover { transform: translateX(2px); }
     .mkt-card {
       animation: nanoFadeUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
       transition: border-color 140ms ease-out, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease-out;
@@ -1143,11 +1254,267 @@ export function renderHtmlApp() {
       animation: nanoStatusPulse 2.2s ease-in-out infinite;
     }
     @media (prefers-reduced-motion: reduce) {
-      .view.active, .msg, .welcome h1, .mkt-card, .skills-popover.open, .modal-backdrop.open, .modal-backdrop.open .modal { animation: none; }
-      #topbar-cap-count::before { animation: none; }
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+      .view.active, .msg, .welcome h1, .chat-brand-hero, .kpi-card, .dash-card, .mkt-card, .model-row, .profile-card, .hier-tree-node, .hier-task-card, .hier-msg-item, .activity-item, .resource-item, .usage-chart rect, .kpi-spark, .skills-popover.open, .global-search-dropdown.open, .modal-backdrop.open, .modal-backdrop.open .modal, .evo-antenna-tip, .status-dot.healthy, .status-dot.connected, .status-dot.running, .hier-status.running, .notif-badge, #topbar-cap-count::before, #topbar-notif-btn:hover .lucide-icon { animation: none !important; }
       .mkt-icon img { transition: none; }
-      .sidebar, .brand-mark, .icon-btn, .nav-item .nav-icon, .chip, button.primary, button.ghost, button.danger, .mkt-card, .mkt-icon, .usage-mini-fill, .progress > div { transition: none; }
+      .sidebar, .brand-logo-wrap svg, .chat-logo-svg, .icon-btn, .nav-item .nav-icon, .chip, button.primary, button.secondary, button.ghost, button.danger, .prov-tab, .dash-link-btn, .kpi-card, .kpi-badge, .dash-card, .agent-tile, .health-tile, .usage-ring-wrap svg circle:last-child, .activity-item, .resource-item, .resource-item .resource-left svg, .hier-tree-node, .hier-task-card, .hier-msg-item, .hier-status, .model-row, .profile-card, .search-res-btn, .mkt-card, .mkt-icon, .usage-mini-fill, .progress > div, .dash-interactive, .dash-card-chevron, .toast, .filter-pill { transition: none !important; }
     }
+    /* Interactive dashboard controls & affordances */
+    .dash-interactive {
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    .dash-interactive:focus-visible,
+    .health-pill:focus-visible,
+    .dash-badge-btn:focus-visible,
+    .dash-inline-btn:focus-visible,
+    .filter-pill:focus-visible,
+    .usage-chart rect[data-date]:focus-visible {
+      outline: 2px solid #2563EB;
+      outline-offset: 2px;
+    }
+    button.kpi-card {
+      width: 100%;
+      position: relative;
+    }
+    .kpi-chevron {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      color: #94A3B8;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease-out;
+    }
+    button.kpi-card:hover .kpi-chevron,
+    .dash-interactive:hover .dash-card-chevron {
+      color: #2563EB;
+      transform: translateX(2px);
+    }
+    .dash-card-chevron {
+      color: #94A3B8;
+      flex-shrink: 0;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease-out;
+    }
+    button.usage-ring-wrap {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9999px;
+      padding: 0;
+      cursor: pointer;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease-out;
+    }
+    button.usage-ring-wrap:hover { transform: scale(1.04); border-color: #BFDBFE; }
+    button.usage-row {
+      width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 3px 6px;
+      margin: -3px -6px;
+      transition: background 120ms ease-out, border-color 120ms ease-out, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    button.usage-row:hover { background: #F8FAFC; border-color: #E2E8F0; transform: translateX(2px); }
+    button.agent-tile, button.health-tile {
+      width: 100%;
+    }
+    button.agent-tile:active, button.health-tile:active, button.kpi-card:active { transform: translateY(0) scale(0.98); }
+    button.dash-foot-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 3px 6px;
+      margin: -3px -6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #64748B;
+      cursor: pointer;
+      transition: background 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+    }
+    button.dash-foot-btn:hover { background: #F8FAFC; border-color: #E2E8F0; color: #0F172A; }
+    button.health-pill {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 9999px;
+      padding: 4px 10px;
+      cursor: pointer;
+      transition: background 130ms ease-out, border-color 130ms ease-out;
+    }
+    button.health-pill:hover { background: #F8FAFC; border-color: #E2E8F0; }
+    button.dash-badge-btn {
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), filter 130ms ease-out;
+    }
+    button.dash-badge-btn:hover { filter: brightness(0.96); transform: translateY(-0.5px); }
+    button.cap-intel-side {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 5px 6px;
+      margin: -5px -6px;
+      width: calc(100% + 12px);
+      transition: background 120ms ease-out, border-color 120ms ease-out;
+    }
+    button.cap-intel-side:hover { background: #FFFFFF; border-color: #CBD5E1; }
+    button.cap-intel-side.cap-intel-sep {
+      border-left: 1px solid #E2E8F0;
+      border-radius: 0 7px 7px 0;
+      padding-left: 12px;
+      margin-left: 0;
+      width: calc(100% + 6px);
+    }
+    button.pipeline-step {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 3px 6px;
+      margin: -3px -6px;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+    }
+    button.pipeline-step:hover { background: #EFF6FF; border-color: #BFDBFE; color: #2563EB; }
+    button.activity-item {
+      width: calc(100% + 8px);
+      background: transparent;
+      border: 1px solid transparent;
+    }
+    button.activity-item:hover { border-color: #E2E8F0; }
+    .resource-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      border-radius: 7px;
+      padding: 2px 4px;
+      margin: -2px -4px;
+      transition: background 120ms ease-out;
+    }
+    .resource-item-row:hover { background: #F8FAFC; }
+    .resource-main-btn {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      padding: 4px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      color: #0F172A;
+      cursor: pointer;
+      border-radius: 6px;
+    }
+    .resource-main-btn .resource-left svg { transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .resource-item-row:hover .resource-left svg { transform: scale(1.08); }
+    .dash-inline-btn {
+      flex-shrink: 0;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #334155;
+      cursor: pointer;
+      transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .dash-inline-btn:hover:not(:disabled) { background: #EFF6FF; border-color: #BFDBFE; color: #2563EB; }
+    .dash-inline-btn:active:not(:disabled) { transform: scale(0.95); }
+    .dash-inline-btn:disabled { opacity: 0.6; cursor: wait; }
+    .dash-empty-btn {
+      width: 100%;
+      margin-top: 8px;
+      background: #F8FAFC;
+      border: 1px dashed #CBD5E1;
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #475569;
+      cursor: pointer;
+      transition: background 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out;
+    }
+    .dash-empty-btn:hover { background: #EFF6FF; border-color: #93C5FD; color: #2563EB; }
+    .usage-chart rect[data-date] { cursor: pointer; transition: fill 130ms ease-out, opacity 130ms ease-out; }
+    .usage-chart rect[data-date]:hover { fill: #1D4ED8; opacity: 0.92; }
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .filter-pill {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 9999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #475569;
+      cursor: pointer;
+      transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+    }
+    .filter-pill:hover { background: #F8FAFC; border-color: #CBD5E1; color: #0F172A; }
+    .filter-pill.active { background: #EFF6FF; border-color: #BFDBFE; color: #2563EB; font-weight: 600; }
+    .dash-section-flash { animation: dashFlashHighlight 900ms ease-out; }
+    @keyframes dashFlashHighlight {
+      0% { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35); border-color: #2563EB; }
+      100% { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); border-color: #E2E8F0; }
+    }
+    .agent-row-btn {
+      width: 100%;
+      background: transparent;
+      border: none;
+      text-align: left;
+      padding: 4px 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+    }
+    .agent-row-btn:hover strong { color: #2563EB; }
+    .toast-container {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-left: 3px solid #10B981;
+      border-radius: 9px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #0F172A;
+      animation: nanoSlideInRight 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .toast.warn { border-left-color: #D97706; }
+    .toast.err { border-left-color: #DC2626; }
+    .toast.info { border-left-color: #2563EB; }
 
     /* Pure-white light-mode dashboard grid */
     .dash-wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
@@ -1194,6 +1561,8 @@ export function renderHtmlApp() {
       display: inline-flex;
       align-items: center;
       gap: 3px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .dash-link-btn:hover { background: #EFF6FF; }
     .kpi-card {
@@ -1233,14 +1602,14 @@ export function renderHtmlApp() {
     .kpi-label { font-size: 12.5px; color: #64748B; font-weight: 500; margin-top: 2px; }
     .kpi-spark { width: 100%; height: 28px; display: block; }
     .usage-split { display: flex; align-items: center; gap: 16px; }
-    .usage-ring-wrap { position: relative; width: 88px; height: 88px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+    .usage-ring-wrap { position: relative; width: 84px; height: 84px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
     .usage-ring-label { position: absolute; text-align: center; font-variant-numeric: tabular-nums; }
     .usage-ring-pct { font-size: 17px; font-weight: 700; color: #0F172A; line-height: 1.1; }
     .usage-ring-sub { font-size: 10px; color: #64748B; font-weight: 500; }
     .usage-metrics { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-    .usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
-    .usage-row-lbl { display: inline-flex; align-items: center; gap: 6px; color: #64748B; font-weight: 500; }
-    .usage-row-val { color: #0F172A; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; flex-wrap: nowrap; }
+    .usage-row-lbl { display: inline-flex; align-items: center; gap: 6px; color: #64748B; font-weight: 500; white-space: nowrap; min-width: 0; }
+    .usage-row-val { color: #0F172A; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .usage-chart { width: 100%; height: 76px; display: block; }
     .agent-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
     .agent-tile {
@@ -1415,6 +1784,39 @@ export function renderHtmlApp() {
     .hier-task-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 7px; padding: 8px 10px; font-size: 12px; }
     .hier-msg-feed { list-style: none; padding: 0; margin: 0; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
     .hier-msg-item { border: 1px solid #E2E8F0; border-radius: 7px; padding: 7px 10px; font-size: 12px; background: #FFFFFF; }
+    /* Models & Providers + Profiles */
+    .prov-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid #E2E8F0; padding-bottom: 10px; margin-bottom: 12px; }
+    .prov-tab {
+      display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px;
+      border-radius: 8px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #334155;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+    }
+    .prov-tab:hover { background: #F8FAFC; border-color: #CBD5E1; }
+    .prov-tab.active { background: #EFF6FF; border-color: #BFDBFE; color: #2563EB; }
+    .prov-subpills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .prov-status {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 9999px; white-space: nowrap;
+    }
+    .prov-status.connected { background: #ECFDF5; color: #059669; }
+    .prov-status.configured { background: #EFF6FF; color: #2563EB; }
+    .prov-status.key_needed { background: #FFFBEB; color: #B45309; }
+    .prov-status.error { background: #FEF2F2; color: #DC2626; }
+    .model-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 10px; border: 1px solid #E2E8F0; border-radius: 8px; background: #FFFFFF;
+      margin-top: 6px; flex-wrap: wrap;
+    }
+    .model-row.hidden-model { opacity: 0.55; background: #F8FAFC; }
+    .model-row-main { min-width: 0; flex: 1; }
+    .model-row-id { font-family: var(--font-mono); font-size: 11.5px; color: #64748B; overflow-wrap: anywhere; }
+    .profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+    .profile-card {
+      border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px 14px; background: #FFFFFF;
+      display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .profile-card.is-default { border-color: #2563EB; background: #F8FAFF; }
     .hier-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     @media (max-width: 960px) { .hier-grid-2 { grid-template-columns: 1fr; } }
     @media (max-width: 1160px) {
@@ -1454,7 +1856,7 @@ export function renderHtmlApp() {
                 </defs>
                 <!-- Antenna -->
                 <line x1="32" y1="2.5" x2="32" y2="6.5" stroke="url(#evo-logo-grad)" stroke-width="2" stroke-linecap="round" />
-                <circle cx="32" cy="2.2" r="2" fill="url(#evo-logo-grad)" />
+                <circle class="evo-antenna-tip" cx="32" cy="2.2" r="2" fill="url(#evo-logo-grad)" />
                 <!-- Side ear nubs -->
                 <rect x="20" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad)" />
                 <rect x="41" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad)" />
@@ -1508,7 +1910,7 @@ export function renderHtmlApp() {
           </div>
         </div>
         <div class="row" style="gap:10px;">
-          <span class="health-pill" id="topbar-health-pill"><span class="status-dot healthy" id="topbar-health-dot"></span><span id="topbar-health-text">Healthy</span></span>
+          <button type="button" class="health-pill" id="topbar-health-pill" aria-label="View system health status" data-tooltip="Open System Status" data-tooltip-pos="bottom"><span class="status-dot healthy" id="topbar-health-dot"></span><span id="topbar-health-text">Healthy</span></button>
           <button class="icon-btn notif-btn" id="topbar-notif-btn" data-tooltip="Pending alerts &amp; audit events" data-tooltip-pos="bottom" aria-label="Notifications">
             <span class="nav-icon" data-icon="bell"></span>
             <span class="notif-badge" id="topbar-notif-badge" style="display:none;">0</span>
@@ -1556,7 +1958,7 @@ export function renderHtmlApp() {
               <div class="dash-card" id="dash-health-card">
                 <div class="dash-card-head">
                   <span class="dash-card-title"><span class="nav-icon" data-icon="heartPulse"></span><span>System Health</span></span>
-                  <span class="badge ok" id="dash-health-badge">Healthy</span>
+                  <button type="button" class="badge ok dash-badge-btn" id="dash-health-badge" data-goto="status" aria-label="Inspect system health checks">Healthy</button>
                 </div>
                 <div id="dash-health-body"></div>
               </div>
@@ -1657,9 +2059,17 @@ export function renderHtmlApp() {
               <ul class="hier-msg-feed" id="hier-msg-feed"><li class="muted">No agent messages yet.</li></ul>
             </div>
 
-            <div class="card">
-              <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-                <h2 style="margin:0;">Registered Agents</h2>
+            <div class="card" id="agents-registry-card">
+              <div class="row" style="justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                <div class="row" style="gap:10px;flex-wrap:wrap;">
+                  <h2 style="margin:0;">Registered Agents</h2>
+                  <div class="filter-pills" id="agents-filter-bar" role="group" aria-label="Filter agents by status">
+                    <button type="button" class="filter-pill active" data-agent-filter="all">All</button>
+                    <button type="button" class="filter-pill" data-agent-filter="active">Active</button>
+                    <button type="button" class="filter-pill" data-agent-filter="idle">Idle</button>
+                    <button type="button" class="filter-pill" data-agent-filter="failed">Failed</button>
+                  </div>
+                </div>
                 <button class="ghost" data-tone="sky" id="refresh-agents-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
               </div>
               <ul class="list" id="agents-registry-list"></ul>
@@ -1698,6 +2108,26 @@ export function renderHtmlApp() {
       <!-- CHAT VIEW -->
       <section id="view-chat" class="view">
         <div class="chat-section-bar">
+          <div class="chat-bar-brand" aria-label="EvoHarness">
+            <svg class="chat-logo-svg" width="30" height="19" viewBox="0 0 64 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="evo-logo-grad-bar" x1="4" y1="20" x2="60" y2="20" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#06B6D4" />
+                  <stop offset="100%" stop-color="#2563EB" />
+                </linearGradient>
+              </defs>
+              <line x1="32" y1="2.5" x2="32" y2="6.5" stroke="url(#evo-logo-grad-bar)" stroke-width="2" stroke-linecap="round" />
+              <circle class="evo-antenna-tip" cx="32" cy="2.2" r="2" fill="url(#evo-logo-grad-bar)" />
+              <rect x="20" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad-bar)" />
+              <rect x="41" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad-bar)" />
+              <rect x="23" y="6.5" width="18" height="11" rx="5.5" fill="url(#evo-logo-grad-bar)" />
+              <rect x="26" y="9.2" width="12" height="5.6" rx="2.8" fill="#0F172A" />
+              <circle cx="29.4" cy="12" r="1.35" fill="#FFFFFF" />
+              <circle cx="34.6" cy="12" r="1.35" fill="#FFFFFF" />
+              <path d="M32 25.5 C26.5 18.5, 16.5 17.5, 11.5 21.5 C6.5 25.5, 7 32.5, 13.5 34.5 C20 36.5, 27.5 31.5, 32 25.5 C36.5 19.5, 44 14.5, 50.5 16.5 C57 18.5, 57.5 25.5, 52.5 29.5 C47.5 33.5, 37.5 32.5, 32 25.5 Z" stroke="url(#evo-logo-grad-bar)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            </svg>
+            <span>EvoHarness</span>
+          </div>
           <button type="button" class="secondary" id="new-chat-btn" data-tooltip="Start a new conversation" data-tooltip-pos="bottom"><span class="nav-icon" data-icon="plus"></span><span>New Chat</span></button>
           <div class="chat-section-title" id="chat-section-title">New Conversation</div>
         </div>
@@ -1705,7 +2135,26 @@ export function renderHtmlApp() {
           <div class="chat-scroll" id="chat-scroll">
             <div class="chat-thread" id="chat-thread">
               <div class="welcome" id="chat-welcome">
-                <h1>EvoHarness</h1>
+                <div class="chat-brand-hero">
+                  <svg class="chat-logo-svg" width="54" height="34" viewBox="0 0 64 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="evo-logo-grad-chat" x1="4" y1="20" x2="60" y2="20" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#06B6D4" />
+                        <stop offset="100%" stop-color="#2563EB" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="32" y1="2.5" x2="32" y2="6.5" stroke="url(#evo-logo-grad-chat)" stroke-width="2" stroke-linecap="round" />
+                    <circle class="evo-antenna-tip" cx="32" cy="2.2" r="2" fill="url(#evo-logo-grad-chat)" />
+                    <rect x="20" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad-chat)" />
+                    <rect x="41" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad-chat)" />
+                    <rect x="23" y="6.5" width="18" height="11" rx="5.5" fill="url(#evo-logo-grad-chat)" />
+                    <rect x="26" y="9.2" width="12" height="5.6" rx="2.8" fill="#0F172A" />
+                    <circle cx="29.4" cy="12" r="1.35" fill="#FFFFFF" />
+                    <circle cx="34.6" cy="12" r="1.35" fill="#FFFFFF" />
+                    <path d="M32 25.5 C26.5 18.5, 16.5 17.5, 11.5 21.5 C6.5 25.5, 7 32.5, 13.5 34.5 C20 36.5, 27.5 31.5, 32 25.5 C36.5 19.5, 44 14.5, 50.5 16.5 C57 18.5, 57.5 25.5, 52.5 29.5 C47.5 33.5, 37.5 32.5, 32 25.5 Z" stroke="url(#evo-logo-grad-chat)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+                  </svg>
+                  <h1>EvoHarness</h1>
+                </div>
                 <div class="chips" id="starter-chips">
                   <button class="chip" data-prompt="Search Notion notes and send a Slack summary of MCP servers."><span class="nav-icon" data-icon="plug"></span><span>Search Notion &amp; Slack</span></button>
                   <button class="chip" data-prompt="Query our Postgres SQL database and summarize schema metrics."><span class="nav-icon" data-icon="database"></span><span>Query SQL database</span></button>
@@ -1728,6 +2177,10 @@ export function renderHtmlApp() {
                 <label class="model-select-wrap" data-tooltip="Select active model">
                   <span class="nav-icon" data-icon="cpu"></span>
                   <select id="model-select" aria-label="Select model"></select>
+                </label>
+                <label class="model-select-wrap" id="profile-quick-wrap" data-tooltip="Select saved profile sub-configuration" style="display:none;">
+                  <span class="nav-icon" data-icon="sliders"></span>
+                  <select id="profile-quick-select" aria-label="Select profile"></select>
                 </label>
               </div>
               <button type="button" class="primary" id="chat-send-btn"><span class="nav-icon" data-icon="send"></span><span>Send</span></button>
@@ -1784,9 +2237,21 @@ export function renderHtmlApp() {
       <section id="view-installed" class="view">
         <div class="container">
           <div class="card">
-            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-              <h2 style="margin:0;">Installed Capabilities</h2>
-              <button class="ghost" data-tone="sky" id="refresh-installed-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+              <div class="row" style="gap:10px;flex-wrap:wrap;">
+                <h2 style="margin:0;">Installed Capabilities</h2>
+                <div class="filter-pills" id="installed-filter-bar" role="group" aria-label="Filter installed capabilities">
+                  <button type="button" class="filter-pill active" data-inst-filter="all">All</button>
+                  <button type="button" class="filter-pill" data-inst-filter="mcp_server">MCP Servers</button>
+                  <button type="button" class="filter-pill" data-inst-filter="agent_skill">Skills</button>
+                  <button type="button" class="filter-pill" data-inst-filter="plugin">Plugins</button>
+                  <button type="button" class="filter-pill" data-inst-filter="agent_framework">Agents</button>
+                </div>
+              </div>
+              <div class="row" style="gap:6px;">
+                <button class="secondary" data-goto="marketplace"><span class="nav-icon" data-icon="plus"></span><span>Browse Marketplace</span></button>
+                <button class="ghost" data-tone="sky" id="refresh-installed-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+              </div>
             </div>
             <ul class="list" id="installed-caps-list"></ul>
           </div>
@@ -1814,59 +2279,135 @@ export function renderHtmlApp() {
         </div>
       </section>
 
-      <!-- MODELS & USAGE VIEW -->
+      <!-- MODELS & PROVIDERS VIEW -->
       <section id="view-models" class="view">
         <div class="container">
-          <div class="card">
-            <div class="row" style="justify-content:space-between;">
-              <h2 style="margin:0;">Usage &amp; Limits</h2>
-              <div class="row">
-                <input id="limit-reqs" type="number" min="1" style="width:110px;" title="Daily Request Limit" />
-                <input id="limit-tokens" type="number" min="1" style="width:130px;" title="Daily Token Limit" />
-                <button class="ghost" id="save-limits-btn"><span class="nav-icon" data-icon="save"></span><span>Save Limits</span></button>
+          <div class="dash-wrap">
+            <!-- 1. Multi-Profile Sub-Configurations -->
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title"><span class="nav-icon" data-icon="sliders"></span><span>Model Sub-Configurations (Profiles)</span></span>
+                <button class="primary" id="prof-new-btn"><span class="nav-icon" data-icon="plus"></span><span>New Profile</span></button>
               </div>
+              <div class="muted" id="prof-status-line">Create named profiles to bind different providers, models, parameters, and roles.</div>
+              <div class="profile-grid" id="profiles-grid"></div>
             </div>
-            <div class="grid" style="margin-top:12px;">
-              <div>
-                <div class="muted num" id="usage-req-text">Requests: 0 / 500</div>
-                <div class="progress"><div id="usage-req-bar"></div></div>
-              </div>
-              <div>
-                <div class="muted num" id="usage-tok-text">Tokens: 0 / 1,000,000</div>
-                <div class="progress"><div id="usage-tok-bar"></div></div>
-              </div>
-            </div>
-            <div class="muted" id="usage-quota-note" style="margin-top:6px;"></div>
-            <ul class="list" id="usage-by-model" style="margin-top:10px;"></ul>
-          </div>
 
-          <div class="card">
-            <div class="row" style="justify-content:space-between;">
-              <h2 style="margin:0;">Models</h2>
-              <button class="ghost" data-tone="sky" id="refresh-local-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh Local</span></button>
-            </div>
-            <div class="muted" id="local-probe-status" style="margin:6px 0 10px;"></div>
-            <ul class="list" id="models-list"></ul>
-          </div>
+            <!-- 2. Providers & BYOK Manager -->
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title"><span class="nav-icon" data-icon="key"></span><span>Providers &amp; BYOK</span></span>
+                <button class="ghost" data-tone="sky" id="prov-refresh-all-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+              </div>
+              <div class="prov-tabs" id="prov-category-tabs"></div>
+              <div class="prov-subpills" id="prov-sub-pills" style="display:none;"></div>
 
-          <div class="card">
-            <h2>Add Model</h2>
-            <div class="grid">
-              <select id="cm-type">
-                <option value="local">Local (Ollama / OpenAI-compatible)</option>
-                <option value="openai-compatible">Cloud (OpenAI-compatible)</option>
-                <option value="anthropic">Cloud (Anthropic)</option>
-                <option value="gemini">Cloud (Gemini)</option>
-              </select>
-              <input id="cm-name" type="text" placeholder="Display Name" />
-              <input id="cm-model-id" type="text" placeholder="Model ID" />
-              <input id="cm-base-url" type="text" placeholder="Base URL" />
-              <input id="cm-env" type="text" placeholder="API Key Env Var (e.g. OPENAI_API_KEY)" />
-              <input id="cm-ctx" type="number" value="128000" placeholder="Context Window" />
+              <div id="prov-detail-panel" class="card" style="background:#F8FAFC;margin:0;padding:14px;">
+                <div class="row" style="justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;">
+                  <div class="row" style="gap:8px;">
+                    <strong id="prov-active-name" style="font-size:15px;">Google Gemini</strong>
+                    <span class="prov-status key_needed" id="prov-active-status">Key Needed</span>
+                    <span class="muted num" id="prov-active-masked"></span>
+                  </div>
+                  <div class="muted num" id="prov-active-meta"></div>
+                </div>
+                <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+                  <div>
+                    <label class="muted" for="prov-key-input">API Key (encrypted at rest)</label>
+                    <div class="row" style="margin-top:4px;flex-wrap:nowrap;">
+                      <input id="prov-key-input" type="password" placeholder="Enter API key to save/update" style="flex:1;min-width:0;" />
+                      <button type="button" class="ghost" id="prov-key-toggle-btn" title="Show/Hide key">Show</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="muted" for="prov-baseurl-input">Base URL</label>
+                    <input id="prov-baseurl-input" type="text" placeholder="https://api.example.com/v1" style="width:100%;margin-top:4px;" />
+                  </div>
+                  <div id="prov-label-wrap" style="display:none;">
+                    <label class="muted" for="prov-label-input">Provider Label</label>
+                    <input id="prov-label-input" type="text" placeholder="My Custom Endpoint" style="width:100%;margin-top:4px;" />
+                  </div>
+                </div>
+                <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap;">
+                  <button class="primary" id="prov-save-test-btn"><span class="nav-icon" data-icon="check"></span><span>Save &amp; Test Connection</span></button>
+                  <button class="secondary" id="prov-fetch-models-btn"><span class="nav-icon" data-icon="refresh"></span><span>Fetch Live Models</span></button>
+                  <button class="danger" id="prov-clear-key-btn"><span class="nav-icon" data-icon="trash"></span><span>Clear Key</span></button>
+                  <span class="muted" id="prov-action-msg"></span>
+                </div>
+              </div>
+
+              <!-- 3. Searchable Model Picker & Open-Source/Custom Editor -->
+              <div style="margin-top:12px;">
+                <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <input id="prov-model-search" type="text" placeholder="Search or filter models..." style="flex:1;min-width:200px;" />
+                  <label class="row" style="font-size:12px;color:#64748B;cursor:pointer;">
+                    <input id="prov-show-hidden-chk" type="checkbox" />
+                    Show hidden
+                  </label>
+                  <button class="secondary" id="prov-toggle-add-model-btn"><span class="nav-icon" data-icon="plus"></span><span>Add Custom Model</span></button>
+                </div>
+
+                <div id="prov-add-model-form" class="card" style="display:none;background:#F8FAFC;margin-bottom:10px;padding:12px;">
+                  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
+                    <input id="pm-name" type="text" placeholder="Display Name (e.g. Llama 3.3 70B Fast)" />
+                    <input id="pm-model-id" type="text" placeholder="Exact Model ID (e.g. meta-llama/Llama-3.3-70B-Instruct)" />
+                    <input id="pm-baseurl" type="text" placeholder="Base URL override (optional)" />
+                    <input id="pm-ctx" type="number" value="128000" placeholder="Context Window" />
+                  </div>
+                  <div class="row" style="margin-top:8px;">
+                    <button class="primary" id="pm-save-btn">Save Model</button>
+                    <button class="ghost" id="pm-cancel-btn">Cancel</button>
+                    <span class="muted" id="pm-msg"></span>
+                  </div>
+                </div>
+
+                <div id="prov-models-list"></div>
+              </div>
             </div>
-            <div class="row" style="margin-top:12px;">
-              <button class="primary" id="cm-add-btn"><span class="nav-icon" data-icon="plus"></span><span>Add Model</span></button>
-              <span id="cm-msg" class="muted"></span>
+
+            <!-- Usage & Limits (preserved) -->
+            <div class="card" id="usage-limits-card">
+              <div class="row" style="justify-content:space-between;">
+                <h2 style="margin:0;">Usage &amp; Limits</h2>
+                <div class="row">
+                  <input id="limit-reqs" type="number" min="1" style="width:110px;" title="Daily Request Limit" />
+                  <input id="limit-tokens" type="number" min="1" style="width:130px;" title="Daily Token Limit" />
+                  <button class="ghost" id="save-limits-btn"><span class="nav-icon" data-icon="save"></span><span>Save Limits</span></button>
+                </div>
+              </div>
+              <div class="grid" style="margin-top:12px;">
+                <div>
+                  <div class="muted num" id="usage-req-text">Requests: 0 / 500</div>
+                  <div class="progress"><div id="usage-req-bar"></div></div>
+                </div>
+                <div>
+                  <div class="muted num" id="usage-tok-text">Tokens: 0 / 1,000,000</div>
+                  <div class="progress"><div id="usage-tok-bar"></div></div>
+                </div>
+              </div>
+              <div class="muted" id="usage-quota-note" style="margin-top:6px;"></div>
+              <ul class="list" id="usage-by-model" style="margin-top:10px;"></ul>
+            </div>
+
+            <!-- Local & Legacy Custom Models (preserved) -->
+            <div class="card">
+              <div class="row" style="justify-content:space-between;">
+                <h2 style="margin:0;">Local &amp; All Runtime Models</h2>
+                <button class="ghost" data-tone="sky" id="refresh-local-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh Local</span></button>
+              </div>
+              <div class="muted" id="local-probe-status" style="margin:6px 0 10px;"></div>
+              <ul class="list" id="models-list"></ul>
+            </div>
+
+            <div class="card" style="display:none;">
+              <input id="cm-type" type="text" value="openai-compatible" />
+              <input id="cm-name" type="text" />
+              <input id="cm-model-id" type="text" />
+              <input id="cm-base-url" type="text" />
+              <input id="cm-env" type="text" />
+              <input id="cm-ctx" type="number" value="128000" />
+              <button id="cm-add-btn"></button>
+              <span id="cm-msg"></span>
             </div>
           </div>
         </div>
@@ -1892,9 +2433,24 @@ export function renderHtmlApp() {
       <section id="view-audit" class="view">
         <div class="container">
           <div class="card">
-            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-              <h2 style="margin:0;">Audit Logs</h2>
-              <button class="ghost" data-tone="sky" id="refresh-audit-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+              <div class="row" style="gap:10px;flex-wrap:wrap;">
+                <h2 style="margin:0;">Audit Logs</h2>
+                <div class="filter-pills" id="audit-filter-bar" role="group" aria-label="Filter audit logs">
+                  <button type="button" class="filter-pill active" data-audit-filter="all">All</button>
+                  <button type="button" class="filter-pill" data-audit-filter="runs">Runs</button>
+                  <button type="button" class="filter-pill" data-audit-filter="completed">Completed</button>
+                  <button type="button" class="filter-pill" data-audit-filter="errors">Errors</button>
+                  <button type="button" class="filter-pill" data-audit-filter="pending">Pending</button>
+                  <button type="button" class="filter-pill" data-audit-filter="skill_gate">Skill Gate</button>
+                  <button type="button" class="filter-pill" data-audit-filter="approvals">Approvals</button>
+                  <button type="button" class="filter-pill" data-audit-filter="marketplace">Marketplace</button>
+                </div>
+              </div>
+              <div class="row" style="gap:6px;">
+                <span class="muted num" id="audit-filter-meta"></span>
+                <button class="ghost" data-tone="sky" id="refresh-audit-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+              </div>
             </div>
             <ul class="list" id="audit-list"></ul>
           </div>
@@ -1905,7 +2461,7 @@ export function renderHtmlApp() {
       <section id="view-status" class="view">
         <div class="container">
           <div class="grid" id="status-cards"></div>
-          <div class="card">
+          <div class="card" id="manifest-card">
             <h3>Manifest Components</h3>
             <ul class="list" id="manifest-list"></ul>
           </div>
@@ -1968,6 +2524,8 @@ export function renderHtmlApp() {
     </div>
   </div>
 
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="false"></div>
+
   <script>
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const ICON_PATHS = {
@@ -2024,6 +2582,7 @@ export function renderHtmlApp() {
       wand2: ['m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72', 'm14 7 3 3', 'M5 6v4', 'M19 14v4', 'M10 2v2', 'M7 8H3', 'M21 16h-4', 'M11 3H9'],
       puzzle: ['M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z'],
       arrowRight: ['M5 12h14', 'm12 5 7 7-7 7'],
+      chevronRight: ['m9 18 6-6-6-6'],
       circle: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'],
       history: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
       gitBranch: ['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M18 9a9 9 0 0 1-9 9'],
@@ -2381,7 +2940,115 @@ export function renderHtmlApp() {
       status: 'System Status',
     };
 
-    function activateView(v) {
+    function showToast(message, tone = 'ok') {
+      const box = document.getElementById('toast-container');
+      if (!box) return;
+      const t = el('div', 'toast ' + tone, String(message || ''));
+      box.appendChild(t);
+      setTimeout(() => {
+        t.style.opacity = '0';
+        t.style.transform = 'translateX(8px)';
+        t.style.transition = 'opacity 180ms ease-out, transform 180ms ease-out';
+        setTimeout(() => t.remove(), 200);
+      }, 3200);
+    }
+
+    function focusAndFlashSection(id) {
+      if (!id) return;
+      requestAnimationFrame(() => {
+        const node = document.getElementById(id);
+        if (!node) return;
+        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        node.classList.remove('dash-section-flash');
+        void node.offsetWidth;
+        node.classList.add('dash-section-flash');
+      });
+    }
+
+    let currentAuditFilter = 'all';
+    let currentAuditDate = '';
+    let currentAgentsFilter = 'all';
+    let currentInstalledFilter = 'all';
+    let lastAuditEvents = [];
+    let lastAgentsList = [];
+    let isPopRouting = false;
+
+    function parseHashRoute() {
+      const raw = (window.location.hash || '').replace(/^#/, '');
+      if (!raw) return { view: 'dashboard', opts: {} };
+      const [vPart, qPart] = raw.split('?');
+      const view = VIEW_TITLES[vPart] ? vPart : 'dashboard';
+      const params = new URLSearchParams(qPart || '');
+      const opts = {};
+      if (params.get('filter')) {
+        if (view === 'audit') opts.auditFilter = params.get('filter');
+        if (view === 'agents') opts.agentsFilter = params.get('filter');
+        if (view === 'installed') opts.installedFilter = params.get('filter');
+      }
+      if (params.get('date')) opts.auditDate = params.get('date');
+      if (params.get('tab') && view === 'marketplace') opts.mktTab = params.get('tab');
+      if (params.get('q') && view === 'marketplace') opts.mktQuery = params.get('q');
+      if (params.get('scroll')) opts.scrollTo = params.get('scroll');
+      return { view, opts };
+    }
+
+    function buildHashForView(v, opts = {}) {
+      const params = new URLSearchParams();
+      if (v === 'audit') {
+        const f = opts.auditFilter ?? currentAuditFilter;
+        const dt = opts.auditDate ?? currentAuditDate;
+        if (f && f !== 'all') params.set('filter', f);
+        if (dt) params.set('date', dt);
+      } else if (v === 'agents') {
+        const f = opts.agentsFilter ?? currentAgentsFilter;
+        if (f && f !== 'all') params.set('filter', f);
+      } else if (v === 'installed') {
+        const f = opts.installedFilter ?? currentInstalledFilter;
+        if (f && f !== 'all') params.set('filter', f);
+      } else if (v === 'marketplace') {
+        const t = opts.mktTab ?? state.mktTab;
+        if (t && t !== 'all') params.set('tab', t);
+        if (opts.mktQuery) params.set('q', opts.mktQuery);
+      }
+      if (opts.scrollTo) params.set('scroll', opts.scrollTo);
+      const qs = params.toString();
+      return '#' + v + (qs ? '?' + qs : '');
+    }
+
+    function syncFilterPills(containerId, attrName, value) {
+      document.querySelectorAll('#' + containerId + ' button[' + attrName + ']').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute(attrName) === value);
+      });
+    }
+
+    function activateView(v, opts = {}) {
+      if (!VIEW_TITLES[v]) v = 'dashboard';
+      if (v === 'audit') {
+        if (opts.auditFilter !== undefined) currentAuditFilter = opts.auditFilter || 'all';
+        if (opts.auditDate !== undefined) currentAuditDate = opts.auditDate || '';
+        syncFilterPills('audit-filter-bar', 'data-audit-filter', currentAuditFilter);
+      }
+      if (v === 'agents' && opts.agentsFilter !== undefined) {
+        currentAgentsFilter = opts.agentsFilter || 'all';
+        syncFilterPills('agents-filter-bar', 'data-agent-filter', currentAgentsFilter);
+      }
+      if (v === 'installed' && opts.installedFilter !== undefined) {
+        currentInstalledFilter = opts.installedFilter || 'all';
+        syncFilterPills('installed-filter-bar', 'data-inst-filter', currentInstalledFilter);
+      }
+      if (v === 'marketplace') {
+        if (opts.mktTab !== undefined) {
+          state.mktTab = opts.mktTab || 'all';
+          document.querySelectorAll('#mkt-type-tabs button').forEach((b) => {
+            b.classList.toggle('active', b.dataset.mktTab === state.mktTab);
+          });
+        }
+        if (opts.mktQuery !== undefined) {
+          const qi = document.getElementById('mkt-query');
+          if (qi) qi.value = opts.mktQuery;
+        }
+      }
+
       document.querySelectorAll('#nav-tabs button').forEach((b) => {
         b.classList.toggle('active', b.dataset.view === v);
       });
@@ -2389,17 +3056,40 @@ export function renderHtmlApp() {
       const target = document.getElementById('view-' + v);
       if (target) target.classList.add('active');
       document.getElementById('topbar-title').textContent = VIEW_TITLES[v] || 'EvoHarness';
+
+      if (!isPopRouting && !opts.skipHash) {
+        const nextHash = buildHashForView(v, opts);
+        if (window.location.hash !== nextHash) {
+          window.history.pushState(null, '', nextHash);
+        }
+      }
+
       if (v === 'dashboard') loadDashboard();
       if (v === 'agents') loadAgentsView();
       if (v === 'settings') loadSettingsView();
       if (v === 'marketplace') refreshMarketplaceView();
       if (v === 'installed') loadInstalledView();
       if (v === 'skills') loadSkillsView();
-      if (v === 'models') { loadModels(false); loadUsage(); }
+      if (v === 'models') { loadProvidersOverview(); loadProfiles(); loadModels(false); loadUsage(); }
       if (v === 'vault') loadVault();
       if (v === 'audit') loadAuditView();
       if (v === 'status') loadStatus();
+
+      if (opts.scrollTo) focusAndFlashSection(opts.scrollTo);
+      if (opts.focusHierInput) {
+        requestAnimationFrame(() => {
+          const inp = document.getElementById('hier-obj-input');
+          if (inp) inp.focus();
+        });
+      }
     }
+
+    window.addEventListener('hashchange', () => {
+      isPopRouting = true;
+      const route = parseHashRoute();
+      activateView(route.view, { ...route.opts, skipHash: true });
+      isPopRouting = false;
+    });
 
     document.getElementById('sidebar-collapse-btn').addEventListener('click', () => {
       document.getElementById('sidebar').classList.toggle('collapsed');
@@ -2416,9 +3106,30 @@ export function renderHtmlApp() {
       if (gotoBtn) activateView(gotoBtn.dataset.goto);
     });
 
-    document.getElementById('topbar-notif-btn').addEventListener('click', () => activateView('audit'));
+    document.getElementById('topbar-health-pill').addEventListener('click', () => {
+      activateView('status');
+    });
+    document.getElementById('topbar-notif-btn').addEventListener('click', () => {
+      const failedCount = lastDashboardData?.tasks?.failed || 0;
+      const totalNotif = Number(lastDashboardData?.notificationsCount) || 0;
+      activateView('audit', {
+        auditFilter: failedCount > 0 ? 'errors' : totalNotif > 0 ? 'pending' : 'all',
+        auditDate: '',
+      });
+    });
     document.getElementById('settings-open-keys-btn').addEventListener('click', () => openKeysModal());
-    document.getElementById('refresh-dashboard-btn').addEventListener('click', loadDashboard);
+    document.getElementById('refresh-dashboard-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('refresh-dashboard-btn');
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+      try {
+        const ok = await loadDashboard();
+        showToast(ok ? 'Dashboard refreshed.' : 'Failed to refresh dashboard.', ok ? 'ok' : 'err');
+      } finally {
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+      }
+    });
     document.getElementById('refresh-agents-btn').addEventListener('click', loadAgentsView);
 
     document.getElementById('new-chat-btn').addEventListener('click', () => {
@@ -3107,7 +3818,11 @@ export function renderHtmlApp() {
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ modelId: state.selectedModelId, messages: state.messages }),
+          body: JSON.stringify({
+            modelId: state.selectedModelId,
+            profileId: state.selectedProfileId || null,
+            messages: state.messages,
+          }),
         });
         const data = await res.json();
         if (reqSeq !== state.chatReqSeq) return;
@@ -3541,11 +4256,38 @@ export function renderHtmlApp() {
 
     // --- Installed View ---
     document.getElementById('refresh-installed-btn').addEventListener('click', loadInstalledView);
-    async function loadInstalledView() {
-      await loadInstalledCount();
+    document.getElementById('installed-filter-bar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-inst-filter]');
+      if (!btn) return;
+      currentInstalledFilter = btn.dataset.instFilter || 'all';
+      syncFilterPills('installed-filter-bar', 'data-inst-filter', currentInstalledFilter);
+      renderInstalledList();
+      if (window.location.hash.startsWith('#installed')) {
+        window.history.replaceState(null, '', buildHashForView('installed'));
+      }
+    });
+
+    function renderInstalledList() {
       const list = document.getElementById('installed-caps-list');
       list.replaceChildren();
-      const caps = Array.from(state.installedMap.values());
+      const allCaps = Array.from(state.installedMap.values());
+      const caps = allCaps.filter((c) => currentInstalledFilter === 'all' || c.capabilityType === currentInstalledFilter);
+      if (!caps.length) {
+        const emptyLi = el('li');
+        const emptyBtn = el('button', 'dash-empty-btn');
+        emptyBtn.type = 'button';
+        const label = currentInstalledFilter === 'mcp_server'
+          ? 'No MCP servers installed yet. Browse MCP Servers in Marketplace.'
+          : 'No matching capabilities installed yet. Browse Marketplace.';
+        emptyBtn.appendChild(el('span', '', label));
+        emptyBtn.appendChild(createSvgIcon('chevronRight', 15));
+        emptyBtn.addEventListener('click', () => {
+          activateView('marketplace', { mktTab: currentInstalledFilter === 'all' ? 'all' : currentInstalledFilter });
+        });
+        emptyLi.appendChild(emptyBtn);
+        list.appendChild(emptyLi);
+        return;
+      }
       for (const c of caps) {
         const li = el('li');
         const left = el('div', 'installed-head');
@@ -3562,26 +4304,40 @@ export function renderHtmlApp() {
         const actions = el('div', 'row');
         const testBtn = iconBtn('play', 'Test', 'ghost');
         testBtn.addEventListener('click', async () => {
-          await fetch('/api/marketplace/test', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: c.id }),
-          });
-          loadInstalledView();
+          testBtn.disabled = true;
+          try {
+            const res = await fetch('/api/marketplace/test', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: c.id }),
+            });
+            const data = await res.json().catch(() => ({}));
+            showToast(res.ok ? (c.name + ': ' + (data.status || 'tested')) : (data.error || 'Test failed'), res.ok ? 'ok' : 'err');
+            await loadInstalledView();
+          } finally {
+            testBtn.disabled = false;
+          }
         });
         const togBtn = iconBtn('power', c.enabled ? 'Disable' : 'Enable', 'ghost');
         togBtn.addEventListener('click', async () => {
-          await fetch('/api/marketplace/toggle', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: c.id, enabled: !c.enabled }),
-          });
-          loadInstalledView();
+          togBtn.disabled = true;
+          try {
+            const res = await fetch('/api/marketplace/toggle', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: c.id, enabled: !c.enabled }),
+            });
+            showToast(res.ok ? (c.name + (c.enabled ? ' disabled' : ' enabled')) : 'Toggle failed', res.ok ? 'ok' : 'err');
+            await loadInstalledView();
+          } finally {
+            togBtn.disabled = false;
+          }
         });
         const rmBtn = iconBtn('trash', 'Uninstall', 'danger');
         rmBtn.addEventListener('click', async () => {
-          await fetch('/api/marketplace/uninstall?id=' + encodeURIComponent(c.id), { method: 'DELETE' });
-          loadInstalledView();
+          const res = await fetch('/api/marketplace/uninstall?id=' + encodeURIComponent(c.id), { method: 'DELETE' });
+          showToast(res.ok ? (c.name + ' uninstalled') : 'Uninstall failed', res.ok ? 'warn' : 'err');
+          await loadInstalledView();
         });
         actions.appendChild(testBtn);
         actions.appendChild(togBtn);
@@ -3589,7 +4345,11 @@ export function renderHtmlApp() {
         li.appendChild(actions);
         list.appendChild(li);
       }
-      if (!caps.length) list.appendChild(el('li', 'muted', 'No installed capabilities.'));
+    }
+
+    async function loadInstalledView() {
+      await loadInstalledCount();
+      renderInstalledList();
     }
 
     // --- Models & Usage, Vault, Audit, Status ---
@@ -3807,21 +4567,95 @@ export function renderHtmlApp() {
     }
 
     document.getElementById('refresh-audit-btn').addEventListener('click', loadAuditView);
-    async function loadAuditView() {
-      const res = await fetch('/api/audit');
-      const data = await res.json();
+    document.getElementById('audit-filter-bar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-audit-filter]');
+      if (!btn) return;
+      currentAuditFilter = btn.dataset.auditFilter || 'all';
+      syncFilterPills('audit-filter-bar', 'data-audit-filter', currentAuditFilter);
+      renderAuditList();
+      if (window.location.hash.startsWith('#audit')) {
+        window.history.replaceState(null, '', buildHashForView('audit'));
+      }
+    });
+
+    function matchesAuditFilter(ev, filter, dateFilter) {
+      if (dateFilter && !(ev.timestamp || '').startsWith(dateFilter)) return false;
+      const t = ev.eventType || '';
+      if (filter === 'runs') return t === 'orchestrator_run_complete';
+      if (filter === 'completed') return t === 'orchestrator_run_complete' && ev.auditPassed !== false;
+      if (filter === 'errors') return ev.auditPassed === false || t === 'tool_access_denied' || ev.status === 'error';
+      if (filter === 'pending') return (t === 'approval_gate_decision' && ev.approved === false) || ev.resolution === 'CONFIG_REQUIRED';
+      if (filter === 'skill_gate') return t.startsWith('skill_gate');
+      if (filter === 'approvals') return t === 'approval_gate_decision';
+      if (filter === 'marketplace') return t.startsWith('marketplace');
+      return true;
+    }
+
+    function renderAuditList() {
       const aList = document.getElementById('audit-list');
+      const meta = document.getElementById('audit-filter-meta');
+      if (!aList) return;
       aList.replaceChildren();
-      for (const ev of (data.events || []).slice(-30).reverse()) {
+      const filtered = lastAuditEvents.filter((ev) => matchesAuditFilter(ev, currentAuditFilter, currentAuditDate));
+      if (meta) {
+        meta.replaceChildren();
+        const parts = [filtered.length + ' shown'];
+        if (currentAuditDate) parts.push('date: ' + currentAuditDate);
+        meta.textContent = parts.join(' · ') + ' ';
+        if (currentAuditDate) {
+          const clr = el('button', 'dash-inline-btn', 'Clear date');
+          clr.type = 'button';
+          clr.addEventListener('click', () => {
+            currentAuditDate = '';
+            renderAuditList();
+            if (window.location.hash.startsWith('#audit')) {
+              window.history.replaceState(null, '', buildHashForView('audit'));
+            }
+          });
+          meta.appendChild(clr);
+        }
+      }
+      if (!filtered.length) {
+        const li = el('li');
+        const emptyBtn = el('button', 'dash-empty-btn');
+        emptyBtn.type = 'button';
+        emptyBtn.appendChild(el('span', '', currentAuditFilter === 'all' && !currentAuditDate
+          ? 'No audit events recorded yet. Run a task or chat to generate events.'
+          : 'No events match this filter. Reset filter or run a task.'));
+        emptyBtn.appendChild(createSvgIcon('chevronRight', 15));
+        emptyBtn.addEventListener('click', () => {
+          if (currentAuditFilter === 'all' && !currentAuditDate) {
+            activateView('agents', { focusHierInput: true });
+          } else {
+            currentAuditFilter = 'all';
+            currentAuditDate = '';
+            syncFilterPills('audit-filter-bar', 'data-audit-filter', 'all');
+            renderAuditList();
+            window.history.replaceState(null, '', buildHashForView('audit'));
+          }
+        });
+        li.appendChild(emptyBtn);
+        aList.appendChild(li);
+        return;
+      }
+      for (const ev of filtered.slice(-50).reverse()) {
         const li = el('li');
         const box = el('div', '');
         box.style.width = '100%';
-        box.appendChild(el('span', 'badge', ev.eventType || 'event'));
+        const isErr = ev.auditPassed === false || ev.eventType === 'tool_access_denied';
+        box.appendChild(el('span', 'badge ' + (isErr ? 'err' : 'accent'), ev.eventType || 'event'));
         box.appendChild(el('span', 'muted num', ' ' + (ev.timestamp || '')));
         box.appendChild(el('pre', '', JSON.stringify(ev)));
         li.appendChild(box);
         aList.appendChild(li);
       }
+    }
+
+    async function loadAuditView() {
+      const res = await fetch('/api/audit');
+      const data = await res.json();
+      lastAuditEvents = data.events || [];
+      renderAuditList();
     }
 
     async function loadStatus() {
@@ -3992,6 +4826,20 @@ export function renderHtmlApp() {
         rect.setAttribute('height', bh.toFixed(1));
         rect.setAttribute('rx', '3');
         rect.setAttribute('fill', '#2563EB');
+        if (bucket.date) {
+          rect.setAttribute('data-date', bucket.date);
+          rect.setAttribute('role', 'button');
+          rect.setAttribute('tabindex', '0');
+          rect.setAttribute('aria-label', bucket.date + ': ' + count + ' requests, ' + (bucket.tokens || 0) + ' tokens. View audit events.');
+          const title = document.createElementNS(SVG_NS, 'title');
+          title.textContent = bucket.date + ' · ' + count + ' req · ' + (bucket.tokens || 0) + ' tok · ' + (bucket.errors || 0) + ' err';
+          rect.appendChild(title);
+          const openDate = () => activateView('audit', { auditFilter: 'all', auditDate: bucket.date });
+          rect.addEventListener('click', openDate);
+          rect.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDate(); }
+          });
+        }
         svg.appendChild(rect);
         const valLbl = document.createElementNS(SVG_NS, 'text');
         valLbl.setAttribute('x', (x + barW / 2).toFixed(1));
@@ -4023,38 +4871,246 @@ export function renderHtmlApp() {
 
     let lastDashboardData = null;
 
+    function openCapabilityGateModal(ci) {
+      document.getElementById('detail-modal-title').textContent = 'Capability Gate Evaluation';
+      const body = document.getElementById('detail-modal-body');
+      body.replaceChildren();
+      const top = el('div', 'row');
+      top.style.gap = '8px';
+      top.style.marginBottom = '10px';
+      const resTone = ci.feasibility === 'capable' ? 'ok' : ci.feasibility === 'config_required' ? 'warn' : ci.feasibility === 'gap_detected' ? 'accent' : '';
+      top.appendChild(el('span', 'badge ' + resTone, ci.status || 'idle'));
+      top.appendChild(el('span', 'muted', 'Missing: ' + (ci.missingCount ?? 0) + ' · Pending approvals: ' + (ci.pendingApprovalsCount ?? 0)));
+      body.appendChild(top);
+
+      if (ci.reasoning) {
+        const p = el('p', 'muted', ci.reasoning);
+        p.style.marginTop = '0';
+        body.appendChild(p);
+      } else if (ci.status === 'idle') {
+        body.appendChild(el('p', 'muted', 'No capability gate evaluation has run yet. Submit a task in Chat or Agents to evaluate local skills first.'));
+      }
+
+      if ((ci.matchedLocalSkills || []).length) {
+        body.appendChild(el('h3', '', 'Matched Local Skills'));
+        const ul = el('ul', 'list');
+        for (const s of ci.matchedLocalSkills) {
+          const li = el('li');
+          li.appendChild(el('span', '', (s.skillId || s.name || 'skill') + ' (' + (s.source || 'local') + ')'));
+          li.appendChild(el('span', 'badge ' + (s.status === 'ready' ? 'ok' : 'warn'), s.status || 'ready'));
+          ul.appendChild(li);
+        }
+        body.appendChild(ul);
+      }
+
+      if ((ci.missingConfigSkills || []).length) {
+        body.appendChild(el('h3', '', 'Missing Configuration Keys'));
+        const ul = el('ul', 'list');
+        for (const mc of ci.missingConfigSkills) {
+          const li = el('li');
+          li.appendChild(el('span', '', (mc.skillId || 'skill') + ': ' + (mc.missingKeys || []).join(', ')));
+          const keyBtn = el('button', 'dash-inline-btn', 'Configure Key');
+          keyBtn.type = 'button';
+          keyBtn.addEventListener('click', () => {
+            document.getElementById('detail-modal').classList.remove('open');
+            openKeysModal((mc.missingKeys || [])[0] || '');
+          });
+          li.appendChild(keyBtn);
+          ul.appendChild(li);
+        }
+        body.appendChild(ul);
+      }
+
+      if ((ci.missingCapabilities || []).length) {
+        body.appendChild(el('h3', '', 'Missing Capabilities'));
+        const ul = el('ul', 'list');
+        for (const m of ci.missingCapabilities) {
+          const li = el('li');
+          li.appendChild(el('span', '', m.requiredCapability || m.subtask || 'gap'));
+          const sBtn = el('button', 'dash-inline-btn', 'Search Marketplace');
+          sBtn.type = 'button';
+          sBtn.addEventListener('click', () => {
+            document.getElementById('detail-modal').classList.remove('open');
+            activateView('marketplace', { mktTab: 'all', mktQuery: m.searchQuery || m.requiredCapability || '' });
+          });
+          li.appendChild(sBtn);
+          ul.appendChild(li);
+        }
+        body.appendChild(ul);
+      }
+
+      const acts = el('div', 'row');
+      acts.style.marginTop = '14px';
+      acts.style.gap = '8px';
+      const skillsBtn = el('button', 'secondary', 'Open Skills');
+      skillsBtn.type = 'button';
+      skillsBtn.addEventListener('click', () => {
+        document.getElementById('detail-modal').classList.remove('open');
+        activateView('skills');
+      });
+      const mktBtn = el('button', 'secondary', 'Browse Marketplace');
+      mktBtn.type = 'button';
+      mktBtn.addEventListener('click', () => {
+        document.getElementById('detail-modal').classList.remove('open');
+        activateView('marketplace', { mktTab: 'all' });
+      });
+      const keysBtn = el('button', 'ghost', 'Open API Keys');
+      keysBtn.type = 'button';
+      keysBtn.addEventListener('click', () => {
+        document.getElementById('detail-modal').classList.remove('open');
+        openKeysModal();
+      });
+      acts.appendChild(skillsBtn);
+      acts.appendChild(mktBtn);
+      acts.appendChild(keysBtn);
+      body.appendChild(acts);
+      document.getElementById('detail-modal').classList.add('open');
+    }
+
+    function openActivityDetailModal(ev) {
+      document.getElementById('detail-modal-title').textContent = 'Activity Event: ' + (ev.eventType || 'event');
+      const body = document.getElementById('detail-modal-body');
+      body.replaceChildren();
+      const head = el('div', 'row');
+      head.style.gap = '8px';
+      head.style.marginBottom = '10px';
+      head.appendChild(el('span', 'badge ' + (ev.status === 'error' ? 'err' : ev.status === 'warning' ? 'warn' : 'ok'), ev.status || 'ok'));
+      if (ev.timestamp) head.appendChild(el('span', 'muted num', ev.timestamp));
+      body.appendChild(head);
+      body.appendChild(el('p', '', ev.summary || ev.eventType || ''));
+      const pre = el('pre', '', JSON.stringify(ev.details || ev, null, 2));
+      pre.style.maxHeight = '260px';
+      pre.style.overflow = 'auto';
+      body.appendChild(pre);
+
+      const acts = el('div', 'row');
+      acts.style.marginTop = '12px';
+      acts.style.gap = '8px';
+      const target = ev.targetView || 'audit';
+      if (target !== 'audit') {
+        const jumpBtn = el('button', 'primary', 'Open ' + (VIEW_TITLES[target] || target));
+        jumpBtn.type = 'button';
+        jumpBtn.addEventListener('click', () => {
+          document.getElementById('detail-modal').classList.remove('open');
+          activateView(target);
+        });
+        acts.appendChild(jumpBtn);
+      }
+      const auditBtn = el('button', 'secondary', 'View in Audit Logs');
+      auditBtn.type = 'button';
+      auditBtn.addEventListener('click', () => {
+        document.getElementById('detail-modal').classList.remove('open');
+        activateView('audit', {
+          auditFilter: ev.status === 'error' ? 'errors' : 'all',
+          auditDate: ev.timestamp ? ev.timestamp.slice(0, 10) : '',
+        });
+      });
+      acts.appendChild(auditBtn);
+      body.appendChild(acts);
+      document.getElementById('detail-modal').classList.add('open');
+    }
+
+    function openAgentDetailModal(a) {
+      document.getElementById('detail-modal-title').textContent = 'Agent: ' + a.name;
+      const body = document.getElementById('detail-modal-body');
+      body.replaceChildren();
+      const head = el('div', 'row');
+      head.style.gap = '8px';
+      head.style.marginBottom = '10px';
+      const badgeCls = a.status === 'active' ? 'ok' : a.status === 'failed' ? 'err' : 'warn';
+      head.appendChild(el('span', 'badge ' + badgeCls, a.status));
+      head.appendChild(el('span', 'muted', 'Role: ' + (a.role || a.id)));
+      body.appendChild(head);
+      body.appendChild(el('h3', '', 'Allowed Tools'));
+      const ul = el('ul', 'list');
+      const tools = a.allowedTools || [];
+      if (tools.length) {
+        for (const t of tools) ul.appendChild(el('li', '', t));
+      } else {
+        ul.appendChild(el('li', 'muted', 'No explicit tool permissions assigned.'));
+      }
+      body.appendChild(ul);
+
+      const acts = el('div', 'row');
+      acts.style.marginTop = '12px';
+      acts.style.gap = '8px';
+      const runBtn = el('button', 'primary', 'Launch Hierarchical Run');
+      runBtn.type = 'button';
+      runBtn.addEventListener('click', () => {
+        document.getElementById('detail-modal').classList.remove('open');
+        activateView('agents', { focusHierInput: true });
+      });
+      acts.appendChild(runBtn);
+      body.appendChild(acts);
+      document.getElementById('detail-modal').classList.add('open');
+    }
+
     async function loadDashboard() {
       try {
         const res = await fetch('/api/dashboard');
-        if (!res.ok) return;
+        if (!res.ok) return false;
         const d = await res.json();
         lastDashboardData = d;
 
         // Topbar live health & notifications
+        const hPill = document.getElementById('topbar-health-pill');
         const hDot = document.getElementById('topbar-health-dot');
         const hText = document.getElementById('topbar-health-text');
         const healthy = d.health?.overall === 'healthy';
         hDot.className = 'status-dot ' + (healthy ? 'healthy' : 'degraded');
         hText.textContent = healthy ? 'System Online' : 'Degraded';
+        if (hPill) hPill.setAttribute('aria-label', 'System health: ' + (healthy ? 'Healthy' : 'Degraded') + '. Open System Status.');
 
         const nBadge = document.getElementById('topbar-notif-badge');
         const nCount = Number(d.notificationsCount) || 0;
         nBadge.textContent = String(nCount);
         nBadge.style.display = nCount > 0 ? 'inline-flex' : 'none';
 
-        // Row 1: 5 Task KPI cards
+        // Row 1: 5 Interactive Task KPI Cards
         const kpiGrid = document.getElementById('dash-kpi-grid');
         kpiGrid.replaceChildren();
         const series = d.tasks?.series || [];
         const kpis = [
-          { label: 'Total Tasks', value: d.tasks?.total ?? 0, icon: 'checkCircle', tone: 'cyan', stroke: '#0891B2', vals: series.map((s) => s.total) },
-          { label: 'Completed', value: d.tasks?.completed ?? 0, icon: 'checkCircle', tone: 'emerald', stroke: '#10B981', vals: series.map((s) => s.completed) },
-          { label: 'Failed', value: d.tasks?.failed ?? 0, icon: 'alertCircle', tone: 'red', stroke: '#DC2626', vals: series.map((s) => s.failed) },
-          { label: 'Running', value: d.tasks?.running ?? 0, icon: 'playCircle', tone: 'blue', stroke: '#2563EB', vals: [] },
-          { label: 'Pending', value: d.tasks?.pending ?? 0, icon: 'clock', tone: 'indigo', stroke: '#4F46E5', vals: [] },
+          {
+            label: 'Total Tasks', value: d.tasks?.total ?? 0, icon: 'checkCircle', tone: 'cyan', stroke: '#0891B2',
+            vals: series.map((s) => s.total),
+            onClick: () => activateView('audit', { auditFilter: 'runs', auditDate: '' }),
+          },
+          {
+            label: 'Completed', value: d.tasks?.completed ?? 0, icon: 'checkCircle', tone: 'emerald', stroke: '#10B981',
+            vals: series.map((s) => s.completed),
+            onClick: () => activateView('audit', { auditFilter: 'completed', auditDate: '' }),
+          },
+          {
+            label: 'Failed', value: d.tasks?.failed ?? 0, icon: 'alertCircle', tone: 'red', stroke: '#DC2626',
+            vals: series.map((s) => s.failed),
+            onClick: () => activateView('audit', { auditFilter: 'errors', auditDate: '' }),
+          },
+          {
+            label: 'Running', value: d.tasks?.running ?? 0, icon: 'playCircle', tone: 'blue', stroke: '#2563EB',
+            vals: [],
+            onClick: () => activateView('agents', { agentsFilter: 'all', focusHierInput: (d.tasks?.running ?? 0) === 0 }),
+          },
+          {
+            label: 'Pending', value: d.tasks?.pending ?? 0, icon: 'clock', tone: 'indigo', stroke: '#4F46E5',
+            vals: [],
+            onClick: () => {
+              if (d.capabilityIntel?.feasibility === 'config_required') {
+                const k = d.capabilityIntel?.missingConfigSkills?.[0]?.missingKeys?.[0] || '';
+                openKeysModal(k);
+              } else {
+                activateView('audit', { auditFilter: 'pending', auditDate: '' });
+              }
+            },
+          },
         ];
         for (const k of kpis) {
-          const card = el('div', 'kpi-card');
+          const card = el('button', 'kpi-card dash-interactive');
+          card.type = 'button';
+          card.setAttribute('aria-label', k.label + ': ' + k.value + '. View details.');
+          const chev = createSvgIcon('chevronRight', 14);
+          chev.setAttribute('class', 'kpi-chevron');
+          card.appendChild(chev);
           const top = el('div', 'kpi-top');
           const badge = el('div', 'kpi-badge ' + k.tone);
           badge.appendChild(createSvgIcon(k.icon, 20));
@@ -4066,6 +5122,7 @@ export function renderHtmlApp() {
           card.appendChild(top);
           const spark = buildSparklineSvg(k.vals, k.stroke);
           if (spark) card.appendChild(spark);
+          card.addEventListener('click', k.onClick);
           kpiGrid.appendChild(card);
         }
 
@@ -4077,27 +5134,41 @@ export function renderHtmlApp() {
         const reqToday = u.today?.requests || 0;
         const pct = Math.min(100, Math.round((reqToday / reqLimit) * 100));
         const split = el('div', 'usage-split');
-        const ringWrap = el('div', 'usage-ring-wrap');
+        const ringWrap = el('button', 'usage-ring-wrap');
+        ringWrap.type = 'button';
+        ringWrap.setAttribute('aria-label', 'Daily usage ' + pct + ' percent (' + reqToday + ' of ' + reqLimit + ' requests). Open Usage & Limits.');
         ringWrap.appendChild(buildUsageRingSvg(pct, '#0891B2'));
         const ringLbl = el('div', 'usage-ring-label');
         ringLbl.appendChild(el('div', 'usage-ring-pct', pct + '%'));
         ringLbl.appendChild(el('div', 'usage-ring-sub', 'Daily Limit'));
         ringWrap.appendChild(ringLbl);
+        ringWrap.addEventListener('click', () => activateView('models', { scrollTo: 'usage-limits-card' }));
         split.appendChild(ringWrap);
 
         const metrics = el('div', 'usage-metrics');
-        const addUsageRow = (icon, lbl, val) => {
-          const r = el('div', 'usage-row');
+        const addUsageRow = (icon, lbl, val, onClick) => {
+          const r = el('button', 'usage-row dash-interactive');
+          r.type = 'button';
+          r.setAttribute('aria-label', lbl + ': ' + val + '. Open details.');
           const l = el('span', 'usage-row-lbl');
           l.appendChild(createSvgIcon(icon, 14));
           l.appendChild(el('span', '', lbl));
           r.appendChild(l);
-          r.appendChild(el('span', 'usage-row-val', val));
+          const right = el('span', 'row');
+          right.style.gap = '4px';
+          right.style.flexWrap = 'nowrap';
+          right.style.flexShrink = '0';
+          right.appendChild(el('span', 'usage-row-val', val));
+          const chev = createSvgIcon('chevronRight', 12);
+          chev.setAttribute('class', 'dash-card-chevron');
+          right.appendChild(chev);
+          r.appendChild(right);
+          r.addEventListener('click', onClick);
           metrics.appendChild(r);
         };
-        addUsageRow('database', 'API Requests', formatCompactNum(u.total?.requests || 0));
-        addUsageRow('box', 'Tokens Consumed', formatCompactNum(u.total?.totalTokens || 0));
-        addUsageRow('alertCircle', 'Errors', String(u.total?.errors || 0));
+        addUsageRow('database', 'API Requests', formatCompactNum(u.total?.requests || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
+        addUsageRow('box', 'Tokens Consumed', formatCompactNum(u.total?.totalTokens || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
+        addUsageRow('alertCircle', 'Errors', String(u.total?.errors || 0), () => activateView('audit', { auditFilter: 'errors', auditDate: '' }));
         split.appendChild(metrics);
         usageBody.appendChild(split);
 
@@ -4106,11 +5177,12 @@ export function renderHtmlApp() {
           chart.style.marginTop = '10px';
           usageBody.appendChild(chart);
         } else {
-          const empty = el('div', 'muted');
-          empty.style.marginTop = '10px';
-          empty.style.fontWeight = '500';
-          empty.textContent = 'No model usage history yet.';
-          usageBody.appendChild(empty);
+          const emptyBtn = el('button', 'dash-empty-btn');
+          emptyBtn.type = 'button';
+          emptyBtn.appendChild(el('span', '', 'No model usage history yet. Open Chat to send a prompt.'));
+          emptyBtn.appendChild(createSvgIcon('chevronRight', 14));
+          emptyBtn.addEventListener('click', () => activateView('chat'));
+          usageBody.appendChild(emptyBtn);
         }
 
         // Row 2B: Agent Management
@@ -4119,69 +5191,106 @@ export function renderHtmlApp() {
         const ag = d.agents || { total: 0, active: 0, idle: 0, failed: 0, orchestratorStatus: 'ready', avgResponseMs: null };
         const aGrid = el('div', 'agent-grid-4');
         const aTiles = [
-          { icon: 'bot', color: '#2563EB', num: ag.total, lbl: 'Total' },
-          { icon: 'circleDot', color: '#10B981', num: ag.active, lbl: 'Active' },
-          { icon: 'pause', color: '#D97706', num: ag.idle, lbl: 'Idle' },
-          { icon: 'alertTriangle', color: '#DC2626', num: ag.failed, lbl: 'Failed' },
+          { icon: 'bot', color: '#2563EB', num: ag.total, lbl: 'Total', filter: 'all' },
+          { icon: 'circleDot', color: '#10B981', num: ag.active, lbl: 'Active', filter: 'active' },
+          { icon: 'pause', color: '#D97706', num: ag.idle, lbl: 'Idle', filter: 'idle' },
+          { icon: 'alertTriangle', color: '#DC2626', num: ag.failed, lbl: 'Failed', filter: 'failed' },
         ];
         for (const t of aTiles) {
-          const tile = el('div', 'agent-tile');
+          const tile = el('button', 'agent-tile dash-interactive');
+          tile.type = 'button';
+          tile.style.alignItems = 'center';
+          tile.style.textAlign = 'center';
+          tile.setAttribute('aria-label', t.lbl + ' agents: ' + t.num + '. Filter agent registry.');
           const ic = createSvgIcon(t.icon, 16);
           ic.style.color = t.color;
           tile.appendChild(ic);
           tile.appendChild(el('div', 'agent-tile-num', String(t.num)));
           tile.appendChild(el('div', 'agent-tile-lbl', t.lbl));
+          tile.addEventListener('click', () => activateView('agents', { agentsFilter: t.filter, scrollTo: 'agents-registry-card' }));
           aGrid.appendChild(tile);
         }
         agentsBody.appendChild(aGrid);
         const aFoot = el('div', 'dash-footer-bar');
         aFoot.style.marginTop = '12px';
-        const orchLeft = el('span', 'row');
-        orchLeft.style.gap = '6px';
-        orchLeft.appendChild(el('span', 'status-dot ' + (ag.orchestratorStatus === 'running' ? 'running' : 'healthy')));
-        orchLeft.appendChild(el('span', '', 'Orchestrator: ' + (ag.orchestratorStatus === 'running' ? 'Running' : 'Ready')));
-        aFoot.appendChild(orchLeft);
-        const latRight = el('span', 'row');
-        latRight.style.gap = '4px';
+        const orchBtn = el('button', 'dash-foot-btn');
+        orchBtn.type = 'button';
+        orchBtn.setAttribute('aria-label', 'Orchestrator status: ' + (ag.orchestratorStatus === 'running' ? 'Running' : 'Ready') + '. Launch run.');
+        orchBtn.appendChild(el('span', 'status-dot ' + (ag.orchestratorStatus === 'running' ? 'running' : 'healthy')));
+        orchBtn.appendChild(el('span', '', 'Orchestrator: ' + (ag.orchestratorStatus === 'running' ? 'Running' : 'Ready')));
+        orchBtn.addEventListener('click', () => activateView('agents', { agentsFilter: 'all', focusHierInput: true }));
+        aFoot.appendChild(orchBtn);
+        const latBtn = el('button', 'dash-foot-btn');
+        latBtn.type = 'button';
+        const latStr = ag.avgResponseMs != null ? (ag.avgResponseMs >= 1000 ? (ag.avgResponseMs / 1000).toFixed(1) + 's' : ag.avgResponseMs + 'ms') : '—';
+        latBtn.setAttribute('aria-label', 'Average response time ' + latStr + '. View usage details.');
         const zIc = createSvgIcon('zap', 13);
         zIc.style.color = '#0891B2';
-        latRight.appendChild(zIc);
-        latRight.appendChild(el('span', 'num', 'Avg Response: ' + (ag.avgResponseMs != null ? (ag.avgResponseMs >= 1000 ? (ag.avgResponseMs / 1000).toFixed(1) + 's' : ag.avgResponseMs + 'ms') : '—')));
-        aFoot.appendChild(latRight);
+        latBtn.appendChild(zIc);
+        latBtn.appendChild(el('span', 'num', 'Avg Response: ' + latStr));
+        latBtn.addEventListener('click', () => activateView('models', { scrollTo: 'usage-limits-card' }));
+        aFoot.appendChild(latBtn);
         agentsBody.appendChild(aFoot);
 
-        // Row 2C: System Health (real ratios, zero fake percentages)
+        // Row 2C: System Health (real ratios, clickable probes)
         const hBadge = document.getElementById('dash-health-badge');
         hBadge.textContent = healthy ? 'Healthy' : 'Degraded';
-        hBadge.className = 'badge ' + (healthy ? 'ok' : 'warn');
+        hBadge.className = 'badge dash-badge-btn ' + (healthy ? 'ok' : 'warn');
         const hBody = document.getElementById('dash-health-body');
         hBody.replaceChildren();
         const h = d.health || {};
         const hGrid = el('div', 'health-grid');
-        const addHealthTile = (title, obj, valText, subText) => {
-          const tile = el('div', 'health-tile');
+        const addHealthTile = (title, obj, valText, subText, onClick) => {
+          const tile = el('button', 'health-tile dash-interactive');
+          tile.type = 'button';
+          tile.setAttribute('aria-label', title + ': ' + valText + ' (' + subText + '). Open section.');
           const top = el('div', 'health-tile-top');
           top.appendChild(el('span', '', title));
           top.appendChild(el('span', 'status-dot ' + (obj?.status || 'healthy')));
           tile.appendChild(top);
           tile.appendChild(el('div', 'health-tile-val', valText));
-          tile.appendChild(el('div', 'health-tile-sub', subText));
+          const subRow = el('div', 'row');
+          subRow.style.justifyContent = 'space-between';
+          subRow.style.width = '100%';
+          subRow.appendChild(el('span', 'health-tile-sub', subText));
+          const chev = createSvgIcon('chevronRight', 12);
+          chev.setAttribute('class', 'dash-card-chevron');
+          subRow.appendChild(chev);
+          tile.appendChild(subRow);
+          tile.addEventListener('click', onClick);
           hGrid.appendChild(tile);
         };
-        addHealthTile('Services', h.services, (h.services?.ok ?? 0) + ' / ' + (h.services?.total ?? 0), 'enabled');
-        addHealthTile('Vault', h.vault, h.vault?.status === 'healthy' ? 'Ready' : 'Missing', (h.vault?.notesCount ?? 0) + ' notes');
-        addHealthTile('Models', h.models, (h.models?.ok ?? 0) + ' / ' + (h.models?.total ?? 0), 'ready');
-        addHealthTile('Tools / MCP', h.tools, (h.tools?.ok ?? 0) + ' / ' + (h.tools?.total ?? 0), h.tools?.mcpTotal > 0 ? (h.tools.mcpActive + ' MCP active') : 'inbuilt ready');
+        addHealthTile('Services', h.services, (h.services?.ok ?? 0) + ' / ' + (h.services?.total ?? 0), 'enabled', () => activateView('status', { scrollTo: 'manifest-card' }));
+        addHealthTile('Vault', h.vault, h.vault?.status === 'healthy' ? 'Ready' : 'Missing', (h.vault?.notesCount ?? 0) + ' notes', () => activateView('vault'));
+        addHealthTile('Models', h.models, (h.models?.ok ?? 0) + ' / ' + (h.models?.total ?? 0), 'ready', () => activateView('models'));
+        addHealthTile(
+          'Tools / MCP',
+          h.tools,
+          (h.tools?.ok ?? 0) + ' / ' + (h.tools?.total ?? 0),
+          h.tools?.mcpTotal > 0 ? (h.tools.mcpActive + ' MCP active') : 'inbuilt ready',
+          () => h.tools?.mcpTotal > 0
+            ? activateView('installed', { installedFilter: 'mcp_server' })
+            : activateView('marketplace', { mktTab: 'mcp_server' })
+        );
         hBody.appendChild(hGrid);
         const hFoot = el('div', 'dash-footer-bar');
         hFoot.style.marginTop = '12px';
-        const hFootRow = el('span', 'row');
-        hFootRow.style.gap = '6px';
+        const hFootBtn = el('button', 'dash-foot-btn');
+        hFootBtn.type = 'button';
+        hFootBtn.style.width = '100%';
+        hFootBtn.style.justifyContent = 'space-between';
+        const hFootLeft = el('span', 'row');
+        hFootLeft.style.gap = '6px';
         const hFootIc = createSvgIcon(healthy ? 'checkCircle' : 'alertTriangle', 15);
         hFootIc.style.color = healthy ? '#10B981' : '#D97706';
-        hFootRow.appendChild(hFootIc);
-        hFootRow.appendChild(el('span', '', healthy ? 'All core checks passing' : 'Attention required'));
-        hFoot.appendChild(hFootRow);
+        hFootLeft.appendChild(hFootIc);
+        hFootLeft.appendChild(el('span', '', healthy ? 'All core checks passing' : 'Attention required'));
+        hFootBtn.appendChild(hFootLeft);
+        const hChev = createSvgIcon('chevronRight', 13);
+        hChev.setAttribute('class', 'dash-card-chevron');
+        hFootBtn.appendChild(hChev);
+        hFootBtn.addEventListener('click', () => activateView('status'));
+        hFoot.appendChild(hFootBtn);
         hBody.appendChild(hFoot);
 
         // Row 3A: Capability Intelligence
@@ -4189,12 +5298,14 @@ export function renderHtmlApp() {
         capBody.replaceChildren();
         const ci = d.capabilityIntel || { status: 'idle', feasibility: 'idle', missingCount: 0, pendingApprovalsCount: 0, pipeline: { analyze: 'idle', discover: 'idle', verify: 'idle' } };
         const ciBox = el('div', 'cap-intel-box');
-        const ciLeft = el('div', 'cap-intel-side');
+        const ciLeft = el('button', 'cap-intel-side dash-interactive');
+        ciLeft.type = 'button';
+        const feasText = ci.feasibility === 'capable' ? 'Capable' : ci.feasibility === 'config_required' ? 'Config Required' : ci.feasibility === 'gap_detected' ? 'Gap Detected' : 'Idle';
+        ciLeft.setAttribute('aria-label', 'Feasibility: ' + feasText + '. Inspect capability gate details.');
         const cpuIc = createSvgIcon('cpu', 20);
         cpuIc.style.color = '#0891B2';
         ciLeft.appendChild(cpuIc);
         const ciLeftMeta = el('div', '');
-        const feasText = ci.feasibility === 'capable' ? 'Capable' : ci.feasibility === 'config_required' ? 'Config Required' : ci.feasibility === 'gap_detected' ? 'Gap Detected' : 'Idle';
         const feasColor = ci.feasibility === 'capable' ? '#059669' : ci.feasibility === 'config_required' ? '#D97706' : ci.feasibility === 'gap_detected' ? '#2563EB' : '#64748B';
         const feasRow = el('div', '');
         feasRow.style.fontSize = '13.5px';
@@ -4206,9 +5317,12 @@ export function renderHtmlApp() {
         ciLeftMeta.appendChild(feasRow);
         ciLeftMeta.appendChild(el('div', 'muted', ci.status === 'idle' ? 'No gate evaluation yet' : ci.status));
         ciLeft.appendChild(ciLeftMeta);
+        ciLeft.addEventListener('click', () => openCapabilityGateModal(ci));
         ciBox.appendChild(ciLeft);
 
-        const ciRight = el('div', 'cap-intel-side cap-intel-sep');
+        const ciRight = el('button', 'cap-intel-side cap-intel-sep dash-interactive');
+        ciRight.type = 'button';
+        ciRight.setAttribute('aria-label', 'Missing capabilities: ' + (ci.missingCount ?? 0) + '. Browse Marketplace.');
         const puzIc = createSvgIcon('puzzle', 18);
         puzIc.style.color = '#2563EB';
         ciRight.appendChild(puzIc);
@@ -4220,6 +5334,13 @@ export function renderHtmlApp() {
         mcVal.style.color = '#0F172A';
         ciRightMeta.appendChild(mcVal);
         ciRight.appendChild(ciRightMeta);
+        ciRight.addEventListener('click', () => {
+          const firstGap = ci.missingCapabilities?.[0];
+          activateView('marketplace', {
+            mktTab: 'all',
+            mktQuery: firstGap ? (firstGap.searchQuery || firstGap.requiredCapability || '') : '',
+          });
+        });
         ciBox.appendChild(ciRight);
         capBody.appendChild(ciBox);
 
@@ -4231,17 +5352,20 @@ export function renderHtmlApp() {
           ic.style.color = st === 'completed' ? '#10B981' : st === 'failed' ? '#DC2626' : '#64748B';
           return ic;
         };
-        const mkStep = (lbl, st) => {
-          const s = el('span', 'pipeline-step');
+        const mkStep = (lbl, st, onClick) => {
+          const s = el('button', 'pipeline-step');
+          s.type = 'button';
+          s.setAttribute('aria-label', lbl + ' stage (' + st + '). Open section.');
           s.appendChild(stepIcon(st));
           s.appendChild(el('span', '', lbl));
+          s.addEventListener('click', onClick);
           return s;
         };
-        pipe.appendChild(mkStep('Analyze', ci.pipeline?.analyze || 'idle'));
+        pipe.appendChild(mkStep('Analyze', ci.pipeline?.analyze || 'idle', () => activateView('skills')));
         pipe.appendChild(createSvgIcon('arrowRight', 13));
-        pipe.appendChild(mkStep('Discover', ci.pipeline?.discover || 'idle'));
+        pipe.appendChild(mkStep('Discover', ci.pipeline?.discover || 'idle', () => activateView('marketplace', { mktTab: 'all' })));
         pipe.appendChild(createSvgIcon('arrowRight', 13));
-        pipe.appendChild(mkStep('Verify & Execute', ci.pipeline?.verify || 'idle'));
+        pipe.appendChild(mkStep('Verify & Execute', ci.pipeline?.verify || 'idle', () => activateView('agents', { agentsFilter: 'all', focusHierInput: true })));
         capBody.appendChild(pipe);
 
         // Row 3B: Recent Activity
@@ -4249,30 +5373,51 @@ export function renderHtmlApp() {
         actBody.replaceChildren();
         const acts = (d.recentActivity || []).slice(0, 5);
         if (!acts.length) {
-          actBody.appendChild(el('div', 'muted', 'No recent activity yet.'));
+          const emptyBtn = el('button', 'dash-empty-btn');
+          emptyBtn.type = 'button';
+          emptyBtn.appendChild(el('span', '', 'No recent activity yet. Start a task in Chat.'));
+          emptyBtn.appendChild(createSvgIcon('chevronRight', 14));
+          emptyBtn.addEventListener('click', () => activateView('chat'));
+          actBody.appendChild(emptyBtn);
         } else {
           const ul = el('ul', 'activity-list');
           for (const ev of acts) {
-            const li = el('li', 'activity-item');
+            const li = el('li');
+            const btn = el('button', 'activity-item dash-interactive');
+            btn.type = 'button';
+            btn.setAttribute('aria-label', (ev.summary || ev.eventType) + '. Inspect event details.');
             const left = el('div', 'activity-left');
             const icName = ev.status === 'error' ? 'alertCircle' : ev.eventType?.includes('skill') || ev.eventType?.includes('marketplace') ? 'gitBranch' : ev.eventType?.includes('research') ? 'info' : 'checkCircle';
             const ic = createSvgIcon(icName, 15);
             ic.style.color = ev.status === 'error' ? '#DC2626' : ev.status === 'warning' ? '#D97706' : '#10B981';
             left.appendChild(ic);
             left.appendChild(el('span', 'activity-text', ev.summary));
-            li.appendChild(left);
-            li.appendChild(el('span', 'activity-time', formatShortAgo(ev.timestamp)));
+            btn.appendChild(left);
+            const right = el('span', 'row');
+            right.style.gap = '4px';
+            right.appendChild(el('span', 'activity-time', formatShortAgo(ev.timestamp)));
+            const chev = createSvgIcon('chevronRight', 12);
+            chev.setAttribute('class', 'dash-card-chevron');
+            right.appendChild(chev);
+            btn.appendChild(right);
+            btn.addEventListener('click', () => openActivityDetailModal(ev));
+            li.appendChild(btn);
             ul.appendChild(li);
           }
           actBody.appendChild(ul);
         }
 
-        // Row 3C: Connected Resources
+        // Row 3C: Connected Resources (separate sibling action button — no nested buttons)
         const resBody = document.getElementById('dash-resources-body');
         resBody.replaceChildren();
         const rUl = el('ul', 'resource-list');
         for (const r of d.resources || []) {
-          const li = el('li', 'resource-item');
+          const li = el('li', 'resource-item-row');
+          li.setAttribute('role', 'group');
+          li.setAttribute('aria-label', r.name);
+
+          const mainBtn = el('button', 'resource-main-btn dash-interactive');
+          mainBtn.type = 'button';
           const left = el('span', 'resource-left');
           if (r.id === 'github') {
             left.appendChild(createGitHubOctocatSvg(16));
@@ -4294,7 +5439,7 @@ export function renderHtmlApp() {
             left.appendChild(di);
           }
           left.appendChild(el('span', '', r.name));
-          li.appendChild(left);
+          mainBtn.appendChild(left);
 
           const right = el('span', 'resource-right');
           const ok = r.status === 'connected' || r.status === 'ready';
@@ -4302,12 +5447,66 @@ export function renderHtmlApp() {
           right.style.color = ok ? '#059669' : isErr ? '#DC2626' : '#64748B';
           right.appendChild(el('span', '', r.detail));
           right.appendChild(createSvgIcon(ok ? 'checkCircle' : isErr ? 'alertCircle' : 'circleSlash', 15));
-          li.appendChild(right);
+          mainBtn.appendChild(right);
+
+          mainBtn.addEventListener('click', () => {
+            if (r.id === 'github' || r.id === 'firecrawl') {
+              openKeysModal(r.configKey || (r.id === 'github' ? 'GITHUB_TOKEN' : 'FIRECRAWL_API_KEY'));
+            } else if (r.id === 'mcp') {
+              if ((r.mcpTotal || 0) > 0) activateView('installed', { installedFilter: 'mcp_server' });
+              else activateView('marketplace', { mktTab: 'mcp_server' });
+            } else if (r.id === 'browser') {
+              activateView('status');
+            } else {
+              activateView('vault');
+            }
+          });
+          li.appendChild(mainBtn);
+
+          if (r.id === 'github' || r.id === 'firecrawl') {
+            const act = el('button', 'dash-inline-btn', ok ? 'Update' : 'Setup');
+            act.type = 'button';
+            act.setAttribute('aria-label', (ok ? 'Update ' : 'Configure ') + r.name + ' API key');
+            act.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openKeysModal(r.configKey || (r.id === 'github' ? 'GITHUB_TOKEN' : 'FIRECRAWL_API_KEY'));
+            });
+            li.appendChild(act);
+          } else if (r.id === 'mcp') {
+            const act = el('button', 'dash-inline-btn', (r.mcpTotal || 0) > 0 ? 'Test' : 'Browse');
+            act.type = 'button';
+            act.setAttribute('aria-label', (r.mcpTotal || 0) > 0 ? 'Test MCP server connection' : 'Browse MCP servers');
+            act.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              if ((r.mcpTotal || 0) > 0 && r.primaryMcpId) {
+                act.disabled = true;
+                act.textContent = '…';
+                try {
+                  const tRes = await fetch('/api/marketplace/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: r.primaryMcpId }),
+                  });
+                  const tData = await tRes.json().catch(() => ({}));
+                  showToast(tRes.ok ? ('MCP test: ' + (tData.status || 'ok')) : (tData.error || 'MCP test failed'), tRes.ok ? 'ok' : 'err');
+                  await loadDashboard();
+                } finally {
+                  act.disabled = false;
+                  act.textContent = 'Test';
+                }
+              } else {
+                activateView('marketplace', { mktTab: 'mcp_server' });
+              }
+            });
+            li.appendChild(act);
+          }
           rUl.appendChild(li);
         }
         resBody.appendChild(rUl);
+        return true;
       } catch (err) {
         console.error('Failed to load dashboard:', err);
+        return false;
       }
     }
 
@@ -4505,6 +5704,68 @@ export function renderHtmlApp() {
       await fetch('/api/runs/' + encodeURIComponent(activeHierRunId) + '/cancel', { method: 'POST' });
     });
 
+    document.getElementById('agents-filter-bar').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-agent-filter]');
+      if (!btn) return;
+      currentAgentsFilter = btn.dataset.agentFilter || 'all';
+      syncFilterPills('agents-filter-bar', 'data-agent-filter', currentAgentsFilter);
+      renderAgentsRegistryList();
+      if (window.location.hash.startsWith('#agents')) {
+        window.history.replaceState(null, '', buildHashForView('agents'));
+      }
+    });
+
+    function renderAgentsRegistryList() {
+      const list = document.getElementById('agents-registry-list');
+      if (!list) return;
+      list.replaceChildren();
+      const filtered = lastAgentsList.filter((a) => currentAgentsFilter === 'all' || a.status === currentAgentsFilter);
+      for (const a of filtered) {
+        const li = el('li');
+        const btn = el('button', 'agent-row-btn');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', 'Inspect agent ' + a.name + ' (' + a.status + ')');
+        const left = el('div', '');
+        const head = el('div', 'row');
+        head.style.gap = '6px';
+        const bIc = createSvgIcon('bot', 16);
+        bIc.style.color = '#2563EB';
+        head.appendChild(bIc);
+        head.appendChild(el('strong', '', a.name));
+        left.appendChild(head);
+        left.appendChild(el('div', 'muted', 'Tools: ' + ((a.allowedTools || []).join(', ') || 'none')));
+        btn.appendChild(left);
+        const right = el('span', 'row');
+        right.style.gap = '6px';
+        const badgeCls = a.status === 'active' ? 'ok' : a.status === 'failed' ? 'err' : 'warn';
+        right.appendChild(el('span', 'badge ' + badgeCls, a.status));
+        const chev = createSvgIcon('chevronRight', 14);
+        chev.setAttribute('class', 'dash-card-chevron');
+        right.appendChild(chev);
+        btn.appendChild(right);
+        btn.addEventListener('click', () => openAgentDetailModal(a));
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+      if (!filtered.length) {
+        const li = el('li');
+        const emptyBtn = el('button', 'dash-empty-btn');
+        emptyBtn.type = 'button';
+        emptyBtn.appendChild(el('span', '', currentAgentsFilter === 'all'
+          ? 'No agents registered.'
+          : 'No agents with status "' + currentAgentsFilter + '". Show all agents.'));
+        emptyBtn.appendChild(createSvgIcon('chevronRight', 14));
+        emptyBtn.addEventListener('click', () => {
+          currentAgentsFilter = 'all';
+          syncFilterPills('agents-filter-bar', 'data-agent-filter', 'all');
+          renderAgentsRegistryList();
+          window.history.replaceState(null, '', buildHashForView('agents'));
+        });
+        li.appendChild(emptyBtn);
+        list.appendChild(li);
+      }
+    }
+
     async function loadAgentsView() {
       const list = document.getElementById('agents-registry-list');
       list.replaceChildren();
@@ -4516,26 +5777,8 @@ export function renderHtmlApp() {
           const r = await fetch('/api/runs/' + encodeURIComponent(live.runs[0].runId));
           if (r.ok) renderHierSnapshot(await r.json());
         }
-        const agents = d.agents?.agents || [];
-        for (const a of agents) {
-          const li = el('li');
-          const left = el('div', '');
-          const head = el('div', 'row');
-          head.style.gap = '6px';
-          const bIc = createSvgIcon('bot', 16);
-          bIc.style.color = '#2563EB';
-          head.appendChild(bIc);
-          head.appendChild(el('strong', '', a.name));
-          left.appendChild(head);
-          left.appendChild(el('div', 'muted', 'Tools: ' + ((a.allowedTools || []).join(', ') || 'none')));
-          li.appendChild(left);
-          const badgeCls = a.status === 'active' ? 'ok' : a.status === 'failed' ? 'err' : 'warn';
-          li.appendChild(el('span', 'badge ' + badgeCls, a.status));
-          list.appendChild(li);
-        }
-        if (!agents.length) {
-          list.appendChild(el('li', 'muted', 'No agents registered.'));
-        }
+        lastAgentsList = d.agents?.agents || [];
+        renderAgentsRegistryList();
       } catch {
         list.appendChild(el('li', 'muted', 'Unable to load agent registry.'));
       }
@@ -4633,8 +5876,583 @@ export function renderHtmlApp() {
       if (!e.target.closest('#global-search-wrap')) closeGlobalSearch();
     });
 
+    // --- Models & Providers + BYOK + Editable Open-Source + Multi-Profile Sub-Configurations ---
+    let provOverview = { categories: [], providers: [] };
+    let activeCategoryId = 'google';
+    let activeProviderId = 'google_gemini';
+    let profilesData = { activeProfileId: null, profiles: [] };
+    state.selectedProfileId = null;
+
+    function getActiveProvider() {
+      return (provOverview.providers || []).find((p) => p.providerId === activeProviderId) || null;
+    }
+
+    async function loadProvidersOverview() {
+      try {
+        const res = await fetch('/api/providers');
+        if (!res.ok) return;
+        provOverview = await res.json();
+        if (!getActiveProvider() && provOverview.providers?.length) {
+          activeProviderId = provOverview.providers[0].providerId;
+          activeCategoryId = provOverview.providers[0].category || 'google';
+        }
+        renderProvidersSection();
+      } catch {}
+    }
+
+    function statusLabelForProvider(st) {
+      if (st === 'connected') return 'Connected';
+      if (st === 'configured') return 'Configured';
+      if (st === 'error') return 'Error';
+      return 'Key Needed';
+    }
+
+    function renderProvidersSection() {
+      const tabsEl = document.getElementById('prov-category-tabs');
+      const subEl = document.getElementById('prov-sub-pills');
+      if (!tabsEl || !subEl) return;
+      tabsEl.replaceChildren();
+
+      for (const cat of provOverview.categories || []) {
+        const catProvs = (provOverview.providers || []).filter((p) => p.category === cat.id);
+        const anyConn = catProvs.some((p) => p.connectionState === 'connected' || p.connectionState === 'configured');
+        const anyErr = catProvs.some((p) => p.connectionState === 'error');
+        const modelTotal = catProvs.reduce((s, p) => s + (p.modelCount || 0), 0);
+
+        const btn = el('button', 'prov-tab' + (activeCategoryId === cat.id ? ' active' : ''));
+        btn.type = 'button';
+        btn.dataset.cat = cat.id;
+        btn.appendChild(el('span', 'status-dot ' + (anyErr ? 'error' : anyConn ? 'connected' : 'not_configured')));
+        btn.appendChild(el('span', '', cat.label));
+        btn.appendChild(el('span', 'muted num', String(modelTotal)));
+        btn.addEventListener('click', () => {
+          activeCategoryId = cat.id;
+          const first = catProvs[0];
+          if (first) activeProviderId = first.providerId;
+          document.getElementById('prov-key-input').value = '';
+          document.getElementById('prov-action-msg').textContent = '';
+          renderProvidersSection();
+        });
+        tabsEl.appendChild(btn);
+      }
+
+      const activeCatProvs = (provOverview.providers || []).filter((p) => p.category === activeCategoryId);
+      subEl.replaceChildren();
+      if (activeCatProvs.length > 1) {
+        subEl.style.display = 'flex';
+        for (const p of activeCatProvs) {
+          const pill = el('button', 'chip' + (p.providerId === activeProviderId ? ' active' : ''));
+          pill.type = 'button';
+          if (p.providerId === activeProviderId) {
+            pill.style.background = '#EFF6FF';
+            pill.style.borderColor = '#BFDBFE';
+            pill.style.color = '#2563EB';
+          }
+          pill.appendChild(el('span', 'status-dot ' + (p.connectionState === 'error' ? 'error' : p.connected ? 'connected' : 'not_configured')));
+          pill.appendChild(el('span', '', p.name));
+          pill.addEventListener('click', () => {
+            activeProviderId = p.providerId;
+            document.getElementById('prov-key-input').value = '';
+            document.getElementById('prov-action-msg').textContent = '';
+            renderProvidersSection();
+          });
+          subEl.appendChild(pill);
+        }
+      } else {
+        subEl.style.display = 'none';
+      }
+
+      const prov = getActiveProvider();
+      if (!prov) return;
+      document.getElementById('prov-active-name').textContent = prov.name;
+      const stBadge = document.getElementById('prov-active-status');
+      stBadge.className = 'prov-status ' + prov.connectionState;
+      stBadge.textContent = statusLabelForProvider(prov.connectionState);
+      document.getElementById('prov-active-masked').textContent = prov.maskedPreview ? ('Saved: ' + prov.maskedPreview) : (prov.envConfigured ? 'Using env key' : '');
+      const metaParts = [];
+      if (prov.lastLatencyMs != null) metaParts.push(prov.lastLatencyMs + 'ms');
+      if (prov.fetchedAt) metaParts.push('synced ' + formatShortAgo(prov.fetchedAt));
+      if (prov.lastError) metaParts.push(prov.lastError);
+      document.getElementById('prov-active-meta').textContent = metaParts.join(' · ');
+
+      document.getElementById('prov-baseurl-input').value = prov.baseUrl || prov.defaultBaseUrl || '';
+      const lblWrap = document.getElementById('prov-label-wrap');
+      lblWrap.style.display = prov.providerId === 'custom_openai' ? 'block' : 'none';
+      if (prov.providerId === 'custom_openai') {
+        document.getElementById('prov-label-input').value = prov.name || '';
+      }
+
+      renderProviderModels(prov);
+    }
+
+    function renderProviderModels(prov) {
+      const list = document.getElementById('prov-models-list');
+      if (!list) return;
+      list.replaceChildren();
+      const q = (document.getElementById('prov-model-search').value || '').trim().toLowerCase();
+      const showHidden = document.getElementById('prov-show-hidden-chk').checked;
+      const items = (prov.models || []).filter((m) => {
+        if (!showHidden && m.hidden) return false;
+        if (!q) return true;
+        return ((m.name || '') + ' ' + (m.modelId || '') + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(q);
+      });
+
+      items.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+
+      for (const m of items) {
+        const row = el('div', 'model-row' + (m.hidden ? ' hidden-model' : ''));
+        const main = el('div', 'model-row-main');
+        const head = el('div', 'row');
+        head.style.gap = '6px';
+        head.appendChild(el('strong', '', m.name));
+        if (m.origin === 'custom') head.appendChild(el('span', 'badge accent', 'Custom'));
+        else if (m.origin === 'live') head.appendChild(el('span', 'badge ok', 'Live'));
+        if ((m.tags || []).includes('open-source')) head.appendChild(el('span', 'badge', 'Open Source'));
+        if (m.favorite) head.appendChild(el('span', 'badge warn', 'Fav'));
+        main.appendChild(head);
+        main.appendChild(el('div', 'model-row-id', m.modelId));
+        row.appendChild(main);
+
+        const actions = el('div', 'row');
+        actions.style.gap = '5px';
+
+        const favBtn = el('button', 'ghost', m.favorite ? 'Unfav' : 'Fav');
+        favBtn.type = 'button';
+        favBtn.addEventListener('click', async () => {
+          if (m.custom) {
+            await fetch('/api/models/custom/update', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: m.id, favorite: !m.favorite }),
+            });
+          } else {
+            await fetch('/api/models/override', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ providerId: prov.providerId, modelId: m.modelId, favorite: !m.favorite }),
+            });
+          }
+          loadProvidersOverview();
+        });
+        actions.appendChild(favBtn);
+
+        const editBtn = el('button', 'ghost', 'Edit');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', () => openModelEditModal(prov, m));
+        actions.appendChild(editBtn);
+
+        const hideBtn = el('button', 'ghost', m.hidden ? 'Show' : 'Hide');
+        hideBtn.type = 'button';
+        hideBtn.addEventListener('click', async () => {
+          if (m.custom) {
+            await fetch('/api/models/custom/update', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: m.id, hidden: !m.hidden }),
+            });
+          } else {
+            await fetch('/api/models/override', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ providerId: prov.providerId, modelId: m.modelId, hidden: !m.hidden }),
+            });
+          }
+          loadProvidersOverview();
+        });
+        actions.appendChild(hideBtn);
+
+        if (m.custom) {
+          const delBtn = el('button', 'danger', 'Delete');
+          delBtn.type = 'button';
+          delBtn.addEventListener('click', async () => {
+            await fetch('/api/models/custom?id=' + encodeURIComponent(m.id), { method: 'DELETE' });
+            loadProvidersOverview();
+            loadModels(false);
+          });
+          actions.appendChild(delBtn);
+        }
+
+        row.appendChild(actions);
+        list.appendChild(row);
+      }
+
+      if (!items.length) {
+        list.appendChild(el('div', 'muted', 'No models match this filter. Click "Add Custom Model" or "Fetch Live Models".'));
+      }
+    }
+
+    function openModelEditModal(prov, m) {
+      document.getElementById('detail-modal-title').textContent = 'Edit Model: ' + m.name;
+      const body = document.getElementById('detail-modal-body');
+      body.replaceChildren();
+      const wrap = el('div', 'grid');
+      wrap.style.gridTemplateColumns = '1fr';
+      wrap.style.gap = '10px';
+      const nameInp = el('input', '');
+      nameInp.type = 'text';
+      nameInp.value = m.name || '';
+      nameInp.placeholder = 'Display Name';
+      const idInp = el('input', '');
+      idInp.type = 'text';
+      idInp.value = m.modelId || '';
+      idInp.placeholder = 'Exact Model ID';
+      idInp.disabled = !m.custom;
+
+      const lbl1 = el('label', 'muted', 'Display Name');
+      lbl1.appendChild(nameInp);
+      const lbl2 = el('label', 'muted', m.custom ? 'Exact API Model ID' : 'Exact API Model ID (read-only for starter/live)');
+      lbl2.appendChild(idInp);
+      nameInp.style.width = '100%';
+      nameInp.style.marginTop = '4px';
+      idInp.style.width = '100%';
+      idInp.style.marginTop = '4px';
+      wrap.appendChild(lbl1);
+      wrap.appendChild(lbl2);
+
+      const btnRow = el('div', 'row');
+      const saveBtn = el('button', 'primary', 'Save Changes');
+      saveBtn.type = 'button';
+      saveBtn.addEventListener('click', async () => {
+        if (m.custom) {
+          await fetch('/api/models/custom/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: m.id, name: nameInp.value.trim(), modelId: idInp.value.trim() }),
+          });
+        } else {
+          await fetch('/api/models/override', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ providerId: prov.providerId, modelId: m.modelId, displayName: nameInp.value.trim() }),
+          });
+        }
+        document.getElementById('detail-modal').classList.remove('open');
+        await loadProvidersOverview();
+        loadModels(false);
+      });
+      btnRow.appendChild(saveBtn);
+      wrap.appendChild(btnRow);
+      body.appendChild(wrap);
+      document.getElementById('detail-modal').classList.add('open');
+    }
+
+    document.getElementById('prov-key-toggle-btn').addEventListener('click', () => {
+      const inp = document.getElementById('prov-key-input');
+      const isPwd = inp.type === 'password';
+      inp.type = isPwd ? 'text' : 'password';
+      document.getElementById('prov-key-toggle-btn').textContent = isPwd ? 'Hide' : 'Show';
+    });
+
+    document.getElementById('prov-save-test-btn').addEventListener('click', async () => {
+      const prov = getActiveProvider();
+      if (!prov) return;
+      const msg = document.getElementById('prov-action-msg');
+      const apiKey = document.getElementById('prov-key-input').value.trim();
+      const baseUrl = document.getElementById('prov-baseurl-input').value.trim();
+      const label = prov.providerId === 'custom_openai' ? document.getElementById('prov-label-input').value.trim() : undefined;
+      msg.textContent = 'Saving…';
+      try {
+        const saveRes = await fetch('/api/secrets/llm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ providerId: prov.providerId, apiKey: apiKey || undefined, baseUrl, label }),
+        });
+        const saveJson = await saveRes.json();
+        if (!saveRes.ok) {
+          msg.textContent = saveJson.error || 'Failed to save key.';
+          return;
+        }
+        document.getElementById('prov-key-input').value = '';
+        msg.textContent = 'Testing connection…';
+        const testRes = await fetch('/api/secrets/llm/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ providerId: prov.providerId }),
+        });
+        const testJson = await testRes.json();
+        msg.textContent = testJson.status === 'valid'
+          ? ('Connected (' + (testJson.latencyMs ?? 0) + 'ms)')
+          : (testJson.error || ('Status: ' + testJson.status));
+        if (testJson.status === 'valid') {
+          await fetch('/api/providers/' + encodeURIComponent(prov.providerId) + '/models/fetch', { method: 'POST' }).catch(() => {});
+        }
+        await Promise.all([loadProvidersOverview(), loadSecretsVault(), loadModels(false)]);
+      } catch (err) {
+        msg.textContent = String(err?.message || err);
+      }
+    });
+
+    document.getElementById('prov-clear-key-btn').addEventListener('click', async () => {
+      const prov = getActiveProvider();
+      if (!prov) return;
+      await fetch('/api/secrets/llm?providerId=' + encodeURIComponent(prov.providerId), { method: 'DELETE' });
+      document.getElementById('prov-action-msg').textContent = 'Key cleared.';
+      await Promise.all([loadProvidersOverview(), loadSecretsVault(), loadModels(false)]);
+    });
+
+    document.getElementById('prov-fetch-models-btn').addEventListener('click', async () => {
+      const prov = getActiveProvider();
+      if (!prov) return;
+      const msg = document.getElementById('prov-action-msg');
+      msg.textContent = 'Fetching live models…';
+      const res = await fetch('/api/providers/' + encodeURIComponent(prov.providerId) + '/models/fetch', { method: 'POST' });
+      const data = await res.json();
+      msg.textContent = data.ok
+        ? ('Fetched ' + data.count + ' live model(s) (' + (data.latencyMs ?? 0) + 'ms)')
+        : (data.error || 'Fetch failed.');
+      await loadProvidersOverview();
+    });
+
+    document.getElementById('prov-refresh-all-btn').addEventListener('click', () => {
+      loadProvidersOverview();
+      loadProfiles();
+    });
+    document.getElementById('prov-model-search').addEventListener('input', () => {
+      const p = getActiveProvider();
+      if (p) renderProviderModels(p);
+    });
+    document.getElementById('prov-show-hidden-chk').addEventListener('change', () => {
+      const p = getActiveProvider();
+      if (p) renderProviderModels(p);
+    });
+    document.getElementById('prov-toggle-add-model-btn').addEventListener('click', () => {
+      const f = document.getElementById('prov-add-model-form');
+      f.style.display = f.style.display === 'none' ? 'block' : 'none';
+    });
+    document.getElementById('pm-cancel-btn').addEventListener('click', () => {
+      document.getElementById('prov-add-model-form').style.display = 'none';
+    });
+    document.getElementById('pm-save-btn').addEventListener('click', async () => {
+      const prov = getActiveProvider();
+      if (!prov) return;
+      const msg = document.getElementById('pm-msg');
+      const name = document.getElementById('pm-name').value.trim();
+      const modelId = document.getElementById('pm-model-id').value.trim();
+      const baseUrlOverride = document.getElementById('pm-baseurl').value.trim();
+      const base = baseUrlOverride || prov.baseUrl || prov.defaultBaseUrl || 'https://openrouter.ai/api/v1';
+      const chatUrl = prov.adapter === 'anthropic'
+        ? (base.endsWith('/messages') ? base : base.replace(/\\/$/, '') + '/messages')
+        : prov.adapter === 'gemini'
+          ? base
+          : (base.endsWith('/chat/completions') ? base : base.replace(/\\/$/, '') + '/chat/completions');
+      const res = await fetch('/api/models/custom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerId: prov.providerId,
+          name,
+          modelId,
+          providerType: prov.adapter || 'openai-compatible',
+          baseUrl: chatUrl,
+          contextWindow: Number(document.getElementById('pm-ctx').value) || 128000,
+          tags: prov.category === 'opensource' ? ['open-source'] : [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.textContent = data.error || 'Failed to add model';
+        return;
+      }
+      document.getElementById('pm-name').value = '';
+      document.getElementById('pm-model-id').value = '';
+      document.getElementById('pm-baseurl').value = '';
+      msg.textContent = '';
+      document.getElementById('prov-add-model-form').style.display = 'none';
+      await Promise.all([loadProvidersOverview(), loadModels(false)]);
+    });
+
+    // --- Profiles (Sub-Configurations) ---
+    async function loadProfiles() {
+      try {
+        const res = await fetch('/api/profiles');
+        if (!res.ok) return;
+        profilesData = await res.json();
+        renderProfilesGrid();
+        renderProfileQuickSwitcher();
+      } catch {}
+    }
+
+    function renderProfileQuickSwitcher() {
+      const wrap = document.getElementById('profile-quick-wrap');
+      const sel = document.getElementById('profile-quick-select');
+      if (!wrap || !sel) return;
+      const list = profilesData.profiles || [];
+      if (!list.length) {
+        wrap.style.display = 'none';
+        state.selectedProfileId = null;
+        return;
+      }
+      wrap.style.display = 'inline-flex';
+      sel.replaceChildren();
+      const noneOpt = el('option', '', 'No Profile Override');
+      noneOpt.value = '';
+      sel.appendChild(noneOpt);
+      for (const p of list) {
+        const opt = el('option', '', p.name + ' (' + p.modelId + ')');
+        opt.value = p.id;
+        sel.appendChild(opt);
+      }
+      sel.value = state.selectedProfileId || '';
+    }
+
+    document.getElementById('profile-quick-select').addEventListener('change', (e) => {
+      state.selectedProfileId = e.target.value || null;
+    });
+
+    function renderProfilesGrid() {
+      const grid = document.getElementById('profiles-grid');
+      if (!grid) return;
+      grid.replaceChildren();
+      const list = profilesData.profiles || [];
+      for (const p of list) {
+        const card = el('div', 'profile-card' + (p.isDefault ? ' is-default' : ''));
+        const top = el('div', 'row');
+        top.style.justifyContent = 'space-between';
+        top.appendChild(el('strong', '', p.name));
+        if (p.isDefault) top.appendChild(el('span', 'badge ok', 'Default'));
+        card.appendChild(top);
+        card.appendChild(el('div', 'muted', p.providerId + ' · ' + (p.displayName || p.modelId)));
+        card.appendChild(el('div', 'model-row-id', 'role: ' + p.assignedRole + ' · temp: ' + (p.parameters?.temperature ?? 0.7) + ' · maxTok: ' + (p.parameters?.maxTokens ?? 2048)));
+        if (p.apiKeySource === 'dedicated') {
+          card.appendChild(el('div', 'muted', 'Key: dedicated ' + (p.dedicatedKeyMasked || '(not set)')));
+        }
+        const acts = el('div', 'row');
+        acts.style.gap = '6px';
+        if (!p.isDefault) {
+          const defBtn = el('button', 'secondary', 'Set Default');
+          defBtn.type = 'button';
+          defBtn.addEventListener('click', async () => {
+            await fetch('/api/profiles/' + encodeURIComponent(p.id) + '/activate', { method: 'POST' });
+            loadProfiles();
+          });
+          acts.appendChild(defBtn);
+        }
+        const editBtn = el('button', 'ghost', 'Edit');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', () => openProfileModal(p));
+        acts.appendChild(editBtn);
+        const dupBtn = el('button', 'ghost', 'Duplicate');
+        dupBtn.type = 'button';
+        dupBtn.addEventListener('click', async () => {
+          await fetch('/api/profiles/' + encodeURIComponent(p.id) + '/duplicate', { method: 'POST' });
+          loadProfiles();
+        });
+        acts.appendChild(dupBtn);
+        const delBtn = el('button', 'danger', 'Delete');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', async () => {
+          await fetch('/api/profiles/' + encodeURIComponent(p.id), { method: 'DELETE' });
+          loadProfiles();
+        });
+        acts.appendChild(delBtn);
+        card.appendChild(acts);
+        grid.appendChild(card);
+      }
+      if (!list.length) {
+        grid.appendChild(el('div', 'muted', 'No sub-configurations yet. Click "New Profile" to create one.'));
+      }
+    }
+
+    function openProfileModal(existing = null) {
+      document.getElementById('detail-modal-title').textContent = existing ? ('Edit Profile: ' + existing.name) : 'New Model Sub-Configuration';
+      const body = document.getElementById('detail-modal-body');
+      body.replaceChildren();
+      const form = el('div', 'grid');
+      form.style.gridTemplateColumns = 'repeat(auto-fit, minmax(220px, 1fr))';
+      form.style.gap = '10px';
+
+      const mkField = (labelText, node) => {
+        const l = el('label', 'muted', labelText);
+        node.style.width = '100%';
+        node.style.marginTop = '4px';
+        l.appendChild(node);
+        form.appendChild(l);
+        return node;
+      };
+
+      const nameInp = mkField('Profile Name', Object.assign(document.createElement('input'), { type: 'text', value: existing?.name || '', placeholder: 'e.g. Fast Coding' }));
+      const provSel = mkField('Provider', document.createElement('select'));
+      for (const p of provOverview.providers || []) {
+        const opt = el('option', '', p.name);
+        opt.value = p.providerId;
+        provSel.appendChild(opt);
+      }
+      provSel.value = existing?.providerId || activeProviderId || 'google_gemini';
+
+      const modelInp = mkField('Model ID', Object.assign(document.createElement('input'), { type: 'text', value: existing?.modelId || '', placeholder: 'e.g. gemini-4-neon' }));
+      const roleSel = mkField('Assigned Role / Scope', document.createElement('select'));
+      for (const r of ['default', 'orchestrator', 'supervisor', 'planner', 'researcher', 'browser', 'memory', 'evolution', 'auditor']) {
+        const opt = el('option', '', r);
+        opt.value = r;
+        roleSel.appendChild(opt);
+      }
+      roleSel.value = existing?.assignedRole || 'default';
+
+      const tempInp = mkField('Temperature', Object.assign(document.createElement('input'), { type: 'number', step: '0.1', min: '0', max: '2', value: String(existing?.parameters?.temperature ?? 0.7) }));
+      const maxTokInp = mkField('Max Tokens', Object.assign(document.createElement('input'), { type: 'number', min: '1', value: String(existing?.parameters?.maxTokens ?? 2048) }));
+      const baseInp = mkField('Base URL Override (optional)', Object.assign(document.createElement('input'), { type: 'text', value: existing?.baseUrlOverride || '', placeholder: 'Optional override' }));
+      const keySrcSel = mkField('API Key Source', document.createElement('select'));
+      keySrcSel.appendChild(Object.assign(el('option', '', 'Use Provider Key'), { value: 'provider' }));
+      keySrcSel.appendChild(Object.assign(el('option', '', 'Override with Dedicated Key'), { value: 'dedicated' }));
+      keySrcSel.value = existing?.apiKeySource || 'provider';
+      const dedKeyInp = mkField('Dedicated Key (if overriding)', Object.assign(document.createElement('input'), { type: 'password', placeholder: existing?.dedicatedKeyMasked ? ('Saved: ' + existing.dedicatedKeyMasked) : 'Optional dedicated key' }));
+      const fbSel = mkField('Fallback Profile', document.createElement('select'));
+      fbSel.appendChild(Object.assign(el('option', '', 'None'), { value: '' }));
+      for (const p of profilesData.profiles || []) {
+        if (existing && p.id === existing.id) continue;
+        fbSel.appendChild(Object.assign(el('option', '', p.name), { value: p.id }));
+      }
+      fbSel.value = existing?.fallbackProfileId || '';
+
+      body.appendChild(form);
+      const errSpan = el('div', 'muted', '');
+      errSpan.style.marginTop = '8px';
+      const btnRow = el('div', 'row');
+      btnRow.style.marginTop = '12px';
+      const saveBtn = el('button', 'primary', existing ? 'Save Profile' : 'Create Profile');
+      saveBtn.type = 'button';
+      saveBtn.addEventListener('click', async () => {
+        const payload = {
+          name: nameInp.value.trim(),
+          providerId: provSel.value,
+          modelId: modelInp.value.trim(),
+          assignedRole: roleSel.value,
+          apiKeySource: keySrcSel.value,
+          baseUrlOverride: baseInp.value.trim(),
+          fallbackProfileId: fbSel.value || null,
+          parameters: {
+            temperature: Number(tempInp.value) || 0.7,
+            maxTokens: Number(maxTokInp.value) || 2048,
+          },
+          ...(dedKeyInp.value.trim() ? { dedicatedApiKey: dedKeyInp.value.trim() } : {}),
+        };
+        const res = await fetch(existing ? ('/api/profiles/' + encodeURIComponent(existing.id)) : '/api/profiles', {
+          method: existing ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errSpan.textContent = data.error || 'Failed to save profile.';
+          return;
+        }
+        document.getElementById('detail-modal').classList.remove('open');
+        await loadProfiles();
+      });
+      btnRow.appendChild(saveBtn);
+      body.appendChild(btnRow);
+      body.appendChild(errSpan);
+      document.getElementById('detail-modal').classList.add('open');
+    }
+
+    document.getElementById('prof-new-btn').addEventListener('click', () => openProfileModal(null));
+
     loadChatHistory();
-    Promise.all([loadDashboard(), loadModels(false), loadUsage(), loadPlugins(), loadStatus(), loadSecretsVault(), loadInstalledCount()]);
+    Promise.all([loadDashboard(), loadProvidersOverview(), loadProfiles(), loadModels(false), loadUsage(), loadPlugins(), loadStatus(), loadSecretsVault(), loadInstalledCount()]);
+    const initialRoute = parseHashRoute();
+    if (initialRoute.view !== 'dashboard' || Object.keys(initialRoute.opts).length > 0) {
+      activateView(initialRoute.view, { ...initialRoute.opts, skipHash: true });
+    }
   </script>
 </body>
 </html>`;

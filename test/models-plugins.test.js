@@ -82,7 +82,7 @@ describe('model-manager.js', () => {
     assert.equal(chatRes.reply, 'Hello from local Ollama');
 
     const missingKeyRes = await manager.chatWithModel({
-      modelId: 'anthropic:claude-sonnet-4-20250514',
+      modelId: 'anthropic:claude-sonnet-5-6',
       messages: [{ role: 'user', content: 'hi' }],
     });
     assert.equal(missingKeyRes.ok, false);

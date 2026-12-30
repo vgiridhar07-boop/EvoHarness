@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { LLM_PROVIDERS } from './secrets-vault.js';
+import {
+  formatProviderHttpError,
+  ModelOverrideSchema,
+  ModelProfileInputSchema,
+  ModelProfileParametersSchema,
+  PROVIDER_CATEGORIES,
+  resolveChatEndpoint,
+  STARTER_MODEL_CATALOG,
+} from './provider-catalog.js';
 import { logAuditEvent, redactSecrets } from './security.js';
 
 export const DEFAULT_MODELS_CONFIG_PATH = 'models.config.json';
@@ -20,8 +31,9 @@ export const CustomModelInputSchema = z.object({
     .string()
     .regex(/^[a-z0-9][a-z0-9-_]{1,63}$/)
     .optional(),
+  providerId: z.string().trim().min(1).optional(),
   name: z.string().min(1).max(100),
-  modelId: z.string().min(1).max(160),
+  modelId: z.string().min(1).max(200),
   providerType: z.enum(['local', 'cloud', 'openai-compatible', 'ollama', 'anthropic', 'gemini']),
   baseUrl: SafeHttpUrlSchema,
   apiKeyEnv: z
@@ -30,6 +42,9 @@ export const CustomModelInputSchema = z.object({
     .optional()
     .or(z.literal('')),
   contextWindow: z.number().int().positive().max(2_000_000).default(128000),
+  favorite: z.boolean().optional().default(false),
+  hidden: z.boolean().optional().default(false),
+  tags: z.array(z.string()).optional().default([]),
 });
 
 export const UsageLimitsSchema = z.object({
@@ -39,9 +54,10 @@ export const UsageLimitsSchema = z.object({
 
 const CLOUD_MODEL_PRESETS = [
   {
-    id: 'anthropic:claude-sonnet-4-20250514',
-    name: 'Claude Sonnet 4',
-    modelId: 'claude-sonnet-4-20250514',
+    id: 'anthropic:claude-sonnet-5-6',
+    name: 'Claude Sonnet 5.6',
+    modelId: 'claude-sonnet-5-6',
+    providerId: 'anthropic',
     providerType: 'anthropic',
     source: 'cloud',
     baseUrl: 'https://api.anthropic.com/v1/messages',
@@ -49,19 +65,21 @@ const CLOUD_MODEL_PRESETS = [
     contextWindow: 200000,
   },
   {
-    id: 'openai:gpt-4o',
-    name: 'GPT-4o',
-    modelId: 'gpt-4o',
+    id: 'openai:gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
+    modelId: 'gpt-6.2-sol',
+    providerId: 'openai',
     providerType: 'openai-compatible',
     source: 'cloud',
     baseUrl: 'https://api.openai.com/v1/chat/completions',
     apiKeyEnv: 'OPENAI_API_KEY',
-    contextWindow: 128000,
+    contextWindow: 1000000,
   },
   {
-    id: 'gemini:gemini-3.5-flash-lite',
-    name: 'Gemini 3.5 Flash-Lite',
-    modelId: 'gemini-3.5-flash-lite',
+    id: 'gemini:gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    modelId: 'gemini-4-neon',
+    providerId: 'google_gemini',
     providerType: 'gemini',
     source: 'cloud',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -69,14 +87,37 @@ const CLOUD_MODEL_PRESETS = [
     contextWindow: 1000000,
   },
   {
+    id: 'gemini:gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    modelId: 'gemini-3.5-flash-lite',
+    providerId: 'google_gemini',
+    providerType: 'gemini',
+    source: 'cloud',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    apiKeyEnv: 'GEMINI_API_KEY',
+    contextWindow: 1000000,
+  },
+  {
+    id: 'xai:grok-4.7',
+    name: 'Grok 4.7 (Build)',
+    modelId: 'grok-4.7',
+    providerId: 'xai',
+    providerType: 'openai-compatible',
+    source: 'cloud',
+    baseUrl: 'https://api.x.ai/v1/chat/completions',
+    apiKeyEnv: 'XAI_API_KEY',
+    contextWindow: 256000,
+  },
+  {
     id: 'openrouter:auto',
     name: 'OpenRouter Auto',
     modelId: 'openrouter/auto',
+    providerId: 'openrouter',
     providerType: 'openai-compatible',
     source: 'cloud',
     baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
     apiKeyEnv: 'OPENROUTER_API_KEY',
-    contextWindow: 128000,
+    contextWindow: 200000,
   },
 ];
 
@@ -102,6 +143,13 @@ export class ModelManager {
 
   #resolveVaultProvider(model) {
     if (!this.secretsVault || typeof this.secretsVault.getLlmRuntimeConfig !== 'function') return null;
+    if (model.providerId && LLM_PROVIDERS[model.providerId]) {
+      try {
+        return this.secretsVault.getLlmRuntimeConfig(model.providerId);
+      } catch {
+        return null;
+      }
+    }
     const map = {
       anthropic: 'anthropic',
       openai: 'openai',
@@ -111,10 +159,13 @@ export class ModelManager {
       mistral: 'mistral',
       azure_openai: 'azure_openai',
       custom_openai: 'custom_openai',
+      xai: 'xai',
     };
     const key = model.apiKeyEnv === 'OPENROUTER_API_KEY'
       ? 'openrouter'
-      : map[model.providerType] || (model.id?.startsWith('google_gemini') ? 'google_gemini' : null);
+      : model.apiKeyEnv === 'XAI_API_KEY'
+        ? 'xai'
+        : map[model.providerType] || (model.id?.startsWith('google_gemini') ? 'google_gemini' : null);
     if (!key) return null;
     try {
       return this.secretsVault.getLlmRuntimeConfig(key);
@@ -128,12 +179,20 @@ export class ModelManager {
       return {
         limits: UsageLimitsSchema.parse({}),
         customModels: [],
+        fetchedModels: {},
+        modelOverrides: {},
+        profiles: [],
+        activeProfileId: null,
       };
     }
     const raw = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
     return {
       limits: UsageLimitsSchema.parse(raw.limits ?? {}),
       customModels: Array.isArray(raw.customModels) ? raw.customModels : [],
+      fetchedModels: raw.fetchedModels && typeof raw.fetchedModels === 'object' ? raw.fetchedModels : {},
+      modelOverrides: raw.modelOverrides && typeof raw.modelOverrides === 'object' ? raw.modelOverrides : {},
+      profiles: Array.isArray(raw.profiles) ? raw.profiles : [],
+      activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : null,
     };
   }
 
@@ -283,13 +342,18 @@ export class ModelManager {
 
     const entry = {
       id,
+      providerId: parsed.providerId || (parsed.providerType === 'anthropic' ? 'anthropic' : parsed.providerType === 'gemini' ? 'google_gemini' : 'custom_openai'),
       name: parsed.name,
       modelId: parsed.modelId,
       providerType: parsed.providerType,
       baseUrl: parsed.baseUrl,
       apiKeyEnv: parsed.apiKeyEnv || null,
       contextWindow: parsed.contextWindow,
+      favorite: Boolean(parsed.favorite),
+      hidden: Boolean(parsed.hidden),
+      tags: Array.isArray(parsed.tags) ? parsed.tags : [],
       createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
     config.customModels.push(entry);
@@ -299,6 +363,7 @@ export class ModelManager {
       {
         eventType: 'model_added',
         modelId: entry.id,
+        providerId: entry.providerId,
         providerType: entry.providerType,
         apiKeyEnv: entry.apiKeyEnv,
       },
@@ -306,6 +371,617 @@ export class ModelManager {
     );
 
     return entry;
+  }
+
+  updateCustomModel(id, patch = {}) {
+    if (patch && ('apiKey' in patch || 'token' in patch || 'secret' in patch)) {
+      throw new Error('Raw API keys must never be stored in models.config.json.');
+    }
+    const config = this.#readConfig();
+    const idx = config.customModels.findIndex((m) => m.id === id);
+    if (idx === -1) {
+      return { ok: false, error: `Custom model "${id}" not found.` };
+    }
+    const cur = config.customModels[idx];
+    const next = {
+      ...cur,
+      ...(typeof patch.name === 'string' && patch.name.trim() ? { name: patch.name.trim() } : {}),
+      ...(typeof patch.modelId === 'string' && patch.modelId.trim() ? { modelId: patch.modelId.trim() } : {}),
+      ...(typeof patch.baseUrl === 'string' && patch.baseUrl.trim() ? { baseUrl: patch.baseUrl.trim() } : {}),
+      ...(typeof patch.providerId === 'string' && patch.providerId.trim() ? { providerId: patch.providerId.trim() } : {}),
+      ...(patch.contextWindow ? { contextWindow: Number(patch.contextWindow) } : {}),
+      ...(typeof patch.favorite === 'boolean' ? { favorite: patch.favorite } : {}),
+      ...(typeof patch.hidden === 'boolean' ? { hidden: patch.hidden } : {}),
+      ...(Array.isArray(patch.tags) ? { tags: patch.tags } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    config.customModels[idx] = next;
+    this.#writeConfig(config);
+    logAuditEvent({ eventType: 'model_updated', modelId: id }, this.auditLogPath);
+    return { ok: true, model: next };
+  }
+
+  overrideModelDisplay(spec) {
+    const parsed = ModelOverrideSchema.parse(spec);
+    const config = this.#readConfig();
+    const key = `${parsed.providerId}::${parsed.modelId}`;
+    const existing = config.modelOverrides[key] || {};
+    config.modelOverrides[key] = {
+      ...existing,
+      ...(parsed.displayName !== undefined ? { displayName: parsed.displayName } : {}),
+      ...(parsed.favorite !== undefined ? { favorite: parsed.favorite } : {}),
+      ...(parsed.hidden !== undefined ? { hidden: parsed.hidden } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    this.#writeConfig(config);
+    return { ok: true, key, override: config.modelOverrides[key] };
+  }
+
+  /**
+   * Builds the full grouped Providers & Models overview merging starter catalog,
+   * live-fetched models, custom models, and user display overrides.
+   */
+  getProvidersOverview() {
+    const config = this.#readConfig();
+    const vaultProviders =
+      this.secretsVault && typeof this.secretsVault.listLlmProviders === 'function'
+        ? this.secretsVault.listLlmProviders()
+        : Object.entries(LLM_PROVIDERS).map(([id, p]) => ({
+            providerId: id,
+            name: p.name,
+            category: p.category,
+            adapter: p.adapter,
+            apiKeyEnv: p.apiKeyEnv || null,
+            configured: Boolean(p.apiKeyEnv && process.env[p.apiKeyEnv]),
+            maskedPreview: null,
+            baseUrl: p.defaultBaseUrl,
+            defaultBaseUrl: p.defaultBaseUrl,
+            modelId: p.defaultModel,
+            status: 'untested',
+            lastLatencyMs: null,
+            lastError: null,
+            lastVerifiedAt: null,
+          }));
+
+    const providers = vaultProviders.map((vp) => {
+      const id = vp.providerId;
+      const preset = LLM_PROVIDERS[id] || {};
+      const starter = STARTER_MODEL_CATALOG[id] || [];
+      const fetched = config.fetchedModels[id]?.models || [];
+      const customs = config.customModels.filter((m) => m.providerId === id);
+
+      const mergedMap = new Map();
+      const applyOverride = (modelId, item) => {
+        const ov = config.modelOverrides[`${id}::${modelId}`] || {};
+        return {
+          ...item,
+          name: ov.displayName || item.name,
+          displayName: ov.displayName || item.name,
+          favorite: ov.favorite ?? Boolean(item.favorite),
+          hidden: ov.hidden ?? Boolean(item.hidden),
+        };
+      };
+
+      for (const s of starter) {
+        mergedMap.set(
+          s.modelId,
+          applyOverride(s.modelId, {
+            id: `${id}:${s.modelId}`,
+            providerId: id,
+            modelId: s.modelId,
+            name: s.name,
+            contextWindow: s.contextWindow || 128000,
+            tags: s.tags || [],
+            origin: 'starter',
+            custom: false,
+            baseUrl: vp.baseUrl || preset.defaultBaseUrl || '',
+          })
+        );
+      }
+
+      for (const f of fetched) {
+        const existing = mergedMap.get(f.modelId);
+        mergedMap.set(
+          f.modelId,
+          applyOverride(f.modelId, {
+            id: `${id}:${f.modelId}`,
+            providerId: id,
+            modelId: f.modelId,
+            name: existing?.name || f.name || f.modelId,
+            contextWindow: f.contextWindow || existing?.contextWindow || 128000,
+            tags: Array.from(new Set([...(existing?.tags || []), 'live'])),
+            origin: 'live',
+            custom: false,
+            baseUrl: vp.baseUrl || preset.defaultBaseUrl || '',
+          })
+        );
+      }
+
+      for (const c of customs) {
+        mergedMap.set(
+          `custom::${c.id}`,
+          {
+            id: c.id,
+            providerId: id,
+            modelId: c.modelId,
+            name: c.name,
+            displayName: c.name,
+            contextWindow: c.contextWindow || 128000,
+            tags: Array.from(new Set([...(c.tags || []), 'custom'])),
+            origin: 'custom',
+            custom: true,
+            favorite: Boolean(c.favorite),
+            hidden: Boolean(c.hidden),
+            baseUrl: c.baseUrl || vp.baseUrl || preset.defaultBaseUrl || '',
+          }
+        );
+      }
+
+      const envConfigured = Boolean(preset.apiKeyEnv && process.env[preset.apiKeyEnv]);
+      const connected = Boolean(vp.configured || envConfigured);
+      const connectionState = !connected
+        ? 'key_needed'
+        : vp.status === 'invalid'
+          ? 'error'
+          : vp.status === 'valid'
+            ? 'connected'
+            : vp.status === 'rate_limited'
+              ? 'error'
+              : 'configured';
+
+      const models = Array.from(mergedMap.values());
+      return {
+        ...vp,
+        envConfigured,
+        connected,
+        connectionState,
+        fetchedAt: config.fetchedModels[id]?.fetchedAt || null,
+        models,
+        modelCount: models.filter((m) => !m.hidden).length,
+      };
+    });
+
+    return {
+      categories: PROVIDER_CATEGORIES,
+      providers,
+    };
+  }
+
+  /**
+   * Fetches live chat/generation-capable models directly from a provider's official /models endpoint.
+   */
+  async fetchLiveModels(providerId) {
+    const preset = LLM_PROVIDERS[providerId];
+    if (!preset) {
+      return { ok: false, error: `Unknown provider "${providerId}".` };
+    }
+    const vaultCfg =
+      this.secretsVault && typeof this.secretsVault.getLlmRuntimeConfig === 'function'
+        ? this.secretsVault.getLlmRuntimeConfig(providerId)
+        : null;
+    const apiKey = vaultCfg?.apiKey || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : '');
+    const base = String(vaultCfg?.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/$/, '');
+
+    if (!base) {
+      return { ok: false, error: `Base URL is required for ${preset.name}.` };
+    }
+    if (!apiKey && providerId !== 'custom_openai') {
+      return { ok: false, error: `API key required for ${preset.name}. Save a key first.` };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(this.probeTimeoutMs, 6000));
+    const started = Date.now();
+    try {
+      let url = `${base}/models`;
+      let headers = { ...(vaultCfg?.customHeaders || {}) };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+      if (providerId === 'anthropic') {
+        url = `${base}/models`;
+        headers = {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          ...(vaultCfg?.customHeaders || {}),
+        };
+      } else if (providerId === 'google_gemini') {
+        url = `${base}/models?key=${encodeURIComponent(apiKey)}`;
+        headers = { ...(vaultCfg?.customHeaders || {}) };
+      }
+
+      const res = await this.fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
+      const latencyMs = Date.now() - started;
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const ej = await res.json();
+          detail = ej?.error?.message || ej?.message || '';
+        } catch {}
+        return {
+          ok: false,
+          providerId,
+          httpStatus: res.status,
+          latencyMs,
+          error: formatProviderHttpError(preset.name, res.status, detail),
+        };
+      }
+
+      const data = await res.json();
+      let liveModels = [];
+      if (providerId === 'google_gemini') {
+        liveModels = (data?.models || [])
+          .filter((m) =>
+            !Array.isArray(m.supportedGenerationMethods) ||
+            m.supportedGenerationMethods.includes('generateContent')
+          )
+          .map((m) => {
+            const id = String(m.name || '').replace(/^models\//, '');
+            return {
+              modelId: id,
+              name: m.displayName || id,
+              contextWindow: Number(m.inputTokenLimit) || 128000,
+            };
+          })
+          .filter((m) => m.modelId);
+      } else {
+        const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+        liveModels = rawList
+          .map((m) => ({
+            modelId: String(m.id || m.name || '').trim(),
+            name: String(m.display_name || m.name || m.id || '').trim(),
+            contextWindow: Number(m.context_length || m.context_window) || 128000,
+          }))
+          .filter((m) => m.modelId)
+          .filter((m) => !/^(text-embedding|whisper|tts-|dall-e|moderation|babbage|davinci|omni-moderation)/i.test(m.modelId));
+      }
+
+      const config = this.#readConfig();
+      const fetchedAt = new Date().toISOString();
+      config.fetchedModels[providerId] = { fetchedAt, models: liveModels.slice(0, 200) };
+      this.#writeConfig(config);
+      logAuditEvent(
+        { eventType: 'provider_models_fetched', providerId, count: liveModels.length, latencyMs },
+        this.auditLogPath
+      );
+
+      return {
+        ok: true,
+        providerId,
+        count: liveModels.length,
+        latencyMs,
+        fetchedAt,
+        models: liveModels.slice(0, 200),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        providerId,
+        latencyMs: Date.now() - started,
+        error: redactSecrets(String(err?.message || err)),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // --- Multi-Model Sub-Configurations (Profiles) ---
+
+  #decorateProfile(p, activeProfileId) {
+    const keyMeta =
+      this.secretsVault && typeof this.secretsVault.getProfileKeyMeta === 'function'
+        ? this.secretsVault.getProfileKeyMeta(p.id)
+        : { configured: false, maskedPreview: null };
+    return {
+      ...p,
+      isDefault: Boolean(p.isDefault || p.id === activeProfileId),
+      dedicatedKeyConfigured: keyMeta.configured,
+      dedicatedKeyMasked: keyMeta.maskedPreview,
+    };
+  }
+
+  listProfiles() {
+    const config = this.#readConfig();
+    return {
+      activeProfileId: config.activeProfileId,
+      profiles: config.profiles.map((p) => this.#decorateProfile(p, config.activeProfileId)),
+    };
+  }
+
+  createProfile(spec = {}) {
+    const dedicatedApiKey = typeof spec.dedicatedApiKey === 'string' ? spec.dedicatedApiKey.trim() : '';
+    const parsed = ModelProfileInputSchema.parse(spec);
+    const config = this.#readConfig();
+    const id = parsed.id || `prof-${slugifyModelId(parsed.name)}-${randomUUID().slice(0, 6)}`;
+    if (config.profiles.some((p) => p.id === id)) {
+      throw new Error(`Profile "${id}" already exists.`);
+    }
+
+    const now = new Date().toISOString();
+    const entry = {
+      id,
+      name: parsed.name,
+      providerId: parsed.providerId,
+      modelId: parsed.modelId,
+      displayName: parsed.displayName || parsed.modelId,
+      apiKeySource: parsed.apiKeySource,
+      baseUrlOverride: parsed.baseUrlOverride || '',
+      parameters: ModelProfileParametersSchema.parse(parsed.parameters || {}),
+      fallbackProfileId: parsed.fallbackProfileId || null,
+      assignedRole: parsed.assignedRole || 'default',
+      isDefault: Boolean(parsed.isDefault || config.profiles.length === 0),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (entry.isDefault) {
+      for (const p of config.profiles) p.isDefault = false;
+      config.activeProfileId = entry.id;
+    }
+
+    config.profiles.push(entry);
+    this.#writeConfig(config);
+
+    if (dedicatedApiKey && this.secretsVault && typeof this.secretsVault.setProfileKey === 'function') {
+      this.secretsVault.setProfileKey(entry.id, dedicatedApiKey);
+      entry.apiKeySource = 'dedicated';
+      this.#writeConfig(config);
+    }
+
+    logAuditEvent(
+      { eventType: 'profile_created', profileId: entry.id, providerId: entry.providerId, assignedRole: entry.assignedRole },
+      this.auditLogPath
+    );
+    return this.#decorateProfile(entry, config.activeProfileId);
+  }
+
+  updateProfile(id, patch = {}) {
+    const config = this.#readConfig();
+    const idx = config.profiles.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      return { ok: false, error: `Profile "${id}" not found.` };
+    }
+    const cur = config.profiles[idx];
+    const next = {
+      ...cur,
+      ...(typeof patch.name === 'string' && patch.name.trim() ? { name: patch.name.trim() } : {}),
+      ...(typeof patch.providerId === 'string' && patch.providerId.trim() ? { providerId: patch.providerId.trim() } : {}),
+      ...(typeof patch.modelId === 'string' && patch.modelId.trim() ? { modelId: patch.modelId.trim() } : {}),
+      ...(patch.displayName !== undefined ? { displayName: String(patch.displayName || '').trim() } : {}),
+      ...(patch.apiKeySource === 'provider' || patch.apiKeySource === 'dedicated' ? { apiKeySource: patch.apiKeySource } : {}),
+      ...(patch.baseUrlOverride !== undefined ? { baseUrlOverride: String(patch.baseUrlOverride || '').trim() } : {}),
+      ...(patch.parameters ? { parameters: ModelProfileParametersSchema.parse({ ...cur.parameters, ...patch.parameters }) } : {}),
+      ...(patch.fallbackProfileId !== undefined ? { fallbackProfileId: patch.fallbackProfileId || null } : {}),
+      ...(typeof patch.assignedRole === 'string' ? { assignedRole: patch.assignedRole } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (patch.isDefault === true) {
+      for (const p of config.profiles) p.isDefault = false;
+      next.isDefault = true;
+      config.activeProfileId = next.id;
+    }
+
+    config.profiles[idx] = next;
+    this.#writeConfig(config);
+
+    if (patch.clearDedicatedKey === true && this.secretsVault?.deleteProfileKey) {
+      this.secretsVault.deleteProfileKey(id);
+    } else if (typeof patch.dedicatedApiKey === 'string' && patch.dedicatedApiKey.trim() && this.secretsVault?.setProfileKey) {
+      this.secretsVault.setProfileKey(id, patch.dedicatedApiKey.trim());
+    }
+
+    logAuditEvent({ eventType: 'profile_updated', profileId: id }, this.auditLogPath);
+    return { ok: true, profile: this.#decorateProfile(next, config.activeProfileId) };
+  }
+
+  duplicateProfile(id) {
+    const config = this.#readConfig();
+    const src = config.profiles.find((p) => p.id === id);
+    if (!src) {
+      return { ok: false, error: `Profile "${id}" not found.` };
+    }
+    const copy = this.createProfile({
+      name: `${src.name} (Copy)`,
+      providerId: src.providerId,
+      modelId: src.modelId,
+      displayName: src.displayName,
+      apiKeySource: 'provider', // never silently copy dedicated secrets
+      baseUrlOverride: src.baseUrlOverride,
+      parameters: src.parameters,
+      fallbackProfileId: src.fallbackProfileId,
+      assignedRole: src.assignedRole,
+      isDefault: false,
+    });
+    return { ok: true, profile: copy };
+  }
+
+  deleteProfile(id) {
+    const config = this.#readConfig();
+    const idx = config.profiles.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      return { deleted: false, id };
+    }
+    config.profiles.splice(idx, 1);
+    if (config.activeProfileId === id) {
+      config.activeProfileId = config.profiles[0]?.id || null;
+      if (config.profiles[0]) config.profiles[0].isDefault = true;
+    }
+    for (const p of config.profiles) {
+      if (p.fallbackProfileId === id) p.fallbackProfileId = null;
+    }
+    this.#writeConfig(config);
+    if (this.secretsVault?.deleteProfileKey) {
+      this.secretsVault.deleteProfileKey(id);
+    }
+    logAuditEvent({ eventType: 'profile_deleted', profileId: id }, this.auditLogPath);
+    return { deleted: true, id, activeProfileId: config.activeProfileId };
+  }
+
+  setActiveProfile(id) {
+    const config = this.#readConfig();
+    const target = config.profiles.find((p) => p.id === id);
+    if (!target) {
+      return { ok: false, error: `Profile "${id}" not found.` };
+    }
+    for (const p of config.profiles) p.isDefault = p.id === id;
+    config.activeProfileId = id;
+    this.#writeConfig(config);
+    logAuditEvent({ eventType: 'profile_activated', profileId: id }, this.auditLogPath);
+    return { ok: true, activeProfileId: id, profile: this.#decorateProfile(target, id) };
+  }
+
+  resolveProfile({ profileId = null, role = null } = {}) {
+    const config = this.#readConfig();
+    if (profileId) {
+      const exact = config.profiles.find((p) => p.id === profileId);
+      if (exact) return exact;
+    }
+    if (role) {
+      const roleMatch = config.profiles.find((p) => p.assignedRole === role);
+      if (roleMatch) return roleMatch;
+    }
+    if (config.activeProfileId) {
+      const active = config.profiles.find((p) => p.id === config.activeProfileId);
+      if (active) return active;
+    }
+    return config.profiles.find((p) => p.isDefault) || null;
+  }
+
+  /**
+   * Routes an LLM chat call through a named Sub-Configuration (profile), honoring
+   * baseUrlOverride, dedicated/provider BYOK key, parameters, and automatic fallbackProfileId.
+   */
+  async chatWithProfile({ profileId = null, role = null, messages, systemPrompt = '', skills = [], _visited = new Set() }) {
+    const profile = this.resolveProfile({ profileId, role });
+    if (!profile) {
+      return { ok: false, error: 'No matching model sub-configuration found.' };
+    }
+    if (_visited.has(profile.id)) {
+      return { ok: false, error: 'Fallback profile loop detected.' };
+    }
+    _visited.add(profile.id);
+
+    const preset = LLM_PROVIDERS[profile.providerId] || {
+      name: profile.providerId,
+      adapter: 'openai-compatible',
+      defaultBaseUrl: '',
+      apiKeyEnv: '',
+    };
+    const vaultCfg =
+      this.secretsVault && typeof this.secretsVault.getLlmRuntimeConfig === 'function' && LLM_PROVIDERS[profile.providerId]
+        ? this.secretsVault.getLlmRuntimeConfig(profile.providerId)
+        : null;
+    const dedicatedKey =
+      profile.apiKeySource === 'dedicated' && this.secretsVault?.getProfileKey
+        ? this.secretsVault.getProfileKey(profile.id)
+        : null;
+    const apiKey = dedicatedKey || vaultCfg?.apiKey || (preset.apiKeyEnv ? process.env[preset.apiKeyEnv] : '') || '';
+    const baseUrl = resolveChatEndpoint(
+      preset.adapter || 'openai-compatible',
+      profile.baseUrlOverride || vaultCfg?.baseUrl || preset.defaultBaseUrl
+    );
+
+    if (!apiKey && profile.providerId !== 'custom_openai') {
+      return {
+        ok: false,
+        profileId: profile.id,
+        error: `Missing API key for ${preset.name} (profile "${profile.name}").`,
+      };
+    }
+    if (!baseUrl) {
+      return {
+        ok: false,
+        profileId: profile.id,
+        error: `Missing Base URL for ${preset.name} (profile "${profile.name}").`,
+      };
+    }
+
+    const prefix = profile.parameters?.systemPromptPrefix || '';
+    const skillBlock = Array.isArray(skills) && skills.length
+      ? `\n\nActive skills: ${skills.map((s) => (typeof s === 'string' ? s : s.id || s.name)).join(', ')}`
+      : '';
+    const fullSystem = [prefix, systemPrompt, skillBlock].filter(Boolean).join('\n\n').trim();
+
+    const modelObj = {
+      id: `${profile.providerId}:${profile.modelId}`,
+      name: profile.displayName || profile.name,
+      modelId: profile.modelId,
+      providerType: preset.adapter || 'openai-compatible',
+      baseUrl,
+      customHeaders: vaultCfg?.customHeaders || {},
+      parameters: profile.parameters || {},
+    };
+
+    const started = Date.now();
+    try {
+      let result;
+      if (modelObj.providerType === 'ollama') {
+        result = await this.#callOllama(modelObj, messages, fullSystem);
+      } else if (modelObj.providerType === 'anthropic') {
+        result = await this.#callAnthropic(modelObj, messages, fullSystem, apiKey);
+      } else if (modelObj.providerType === 'gemini') {
+        result = await this.#callGemini(modelObj, messages, fullSystem, apiKey);
+      } else {
+        result = await this.#callOpenAICompatible(modelObj, messages, fullSystem, apiKey);
+      }
+
+      const latencyMs = Date.now() - started;
+      this.#recordUsage({
+        modelId: modelObj.id,
+        profileId: profile.id,
+        providerType: modelObj.providerType,
+        promptTokens: result.promptTokens,
+        completionTokens: result.completionTokens,
+        latencyMs,
+        ok: true,
+        error: null,
+      });
+
+      return {
+        ok: true,
+        profileId: profile.id,
+        profileName: profile.name,
+        modelId: modelObj.id,
+        providerType: modelObj.providerType,
+        reply: result.reply,
+        usage: {
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+          latencyMs,
+        },
+      };
+    } catch (err) {
+      const latencyMs = Date.now() - started;
+      const safeError = redactSecrets(String(err?.message || err));
+      this.#recordUsage({
+        modelId: modelObj.id,
+        profileId: profile.id,
+        providerType: modelObj.providerType,
+        promptTokens: 0,
+        completionTokens: 0,
+        latencyMs,
+        ok: false,
+        error: safeError,
+      });
+
+      // Fallback on rate-limit / timeout / 5xx if configured
+      if (
+        profile.fallbackProfileId &&
+        /(429|timeout|abort|500|502|503|504)/i.test(safeError)
+      ) {
+        const fbRes = await this.chatWithProfile({
+          profileId: profile.fallbackProfileId,
+          messages,
+          systemPrompt,
+          skills,
+          _visited,
+        });
+        if (fbRes.ok) {
+          return { ...fbRes, usedFallbackFrom: profile.id };
+        }
+      }
+      return { ok: false, profileId: profile.id, modelId: modelObj.id, error: safeError };
+    }
   }
 
   removeCustomModel(id) {
@@ -570,15 +1246,27 @@ export class ModelManager {
     const payloadMessages = systemPrompt
       ? [{ role: 'system', content: systemPrompt }, ...messages]
       : messages;
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json', ...(model.customHeaders || {}) };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const body = { model: model.modelId, messages: payloadMessages };
+    if (typeof model.parameters?.temperature === 'number') body.temperature = model.parameters.temperature;
+    if (model.parameters?.maxTokens) body.max_tokens = Number(model.parameters.maxTokens);
+    if (model.parameters?.reasoningEffort) body.reasoning_effort = model.parameters.reasoningEffort;
 
     const res = await this.fetchImpl(model.baseUrl, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: model.modelId, messages: payloadMessages }),
+      body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`OpenAI-compatible error HTTP ${res.status}`);
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const ej = await res.json();
+        detail = ej?.error?.message || ej?.message || '';
+      } catch {}
+      throw new Error(formatProviderHttpError(model.name || 'OpenAI-compatible', res.status, detail));
+    }
     const data = await res.json();
     return {
       reply: data?.choices?.[0]?.message?.content ?? '',
@@ -590,9 +1278,10 @@ export class ModelManager {
   async #callAnthropic(model, messages, systemPrompt, apiKey) {
     const body = {
       model: model.modelId,
-      max_tokens: 2048,
+      max_tokens: Number(model.parameters?.maxTokens) || 2048,
       messages: messages.filter((m) => m.role !== 'system'),
     };
+    if (typeof model.parameters?.temperature === 'number') body.temperature = model.parameters.temperature;
     if (systemPrompt) body.system = systemPrompt;
 
     const res = await this.fetchImpl(model.baseUrl, {
@@ -601,10 +1290,18 @@ export class ModelManager {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
+        ...(model.customHeaders || {}),
       },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`Anthropic error HTTP ${res.status}`);
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const ej = await res.json();
+        detail = ej?.error?.message || ej?.message || '';
+      } catch {}
+      throw new Error(formatProviderHttpError('Anthropic', res.status, detail));
+    }
     const data = await res.json();
     const text = Array.isArray(data?.content)
       ? data.content.map((c) => c.text || '').join('')
@@ -628,6 +1325,10 @@ export class ModelManager {
     if (systemPrompt) {
       body.systemInstruction = { parts: [{ text: systemPrompt }] };
     }
+    const generationConfig = {};
+    if (typeof model.parameters?.temperature === 'number') generationConfig.temperature = model.parameters.temperature;
+    if (model.parameters?.maxTokens) generationConfig.maxOutputTokens = Number(model.parameters.maxTokens);
+    if (Object.keys(generationConfig).length > 0) body.generationConfig = generationConfig;
 
     const res = await this.fetchImpl(endpoint, {
       method: 'POST',
