@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AuditReportSchema, validateWithSchema } from './schemas.js';
+import { AuditVerdictSchema } from './agent-contracts.js';
 import { getPonytailPolicy, resolvePonytailMode } from './ponytail.js';
 import {
   assertToolAllowed,
@@ -128,6 +129,147 @@ export class AuditorAgent {
     );
 
     return report;
+  }
+
+  /**
+   * Independent hierarchical AuditVerdict evaluation.
+   * Checks objective coverage, task execution status, provenance/security,
+   * and returns PASS, NEEDS_REVISION (for bounded rework), or FAIL.
+   */
+  evaluateVerdict({
+    objective = '',
+    aggregatedOutputs = {},
+    tasks = [],
+    toolCalls = [],
+    researchReport = null,
+    claims = [],
+    auditorAgentId = 'auditor-local',
+    sinceTimestamp = null,
+    revisionCount = 0,
+    maxAuditRevisions = 1,
+    customEvaluator = null,
+  } = {}) {
+    assertToolAllowed(this.role, 'ponytail_audit', this.auditLogPath);
+    assertToolAllowed(this.role, 'security_scan', this.auditLogPath);
+
+    if (typeof customEvaluator === 'function') {
+      const custom = customEvaluator({
+        objective,
+        aggregatedOutputs,
+        tasks,
+        revisionCount,
+        auditorAgentId,
+      });
+      return AuditVerdictSchema.parse({
+        ...custom,
+        auditorAgentId: custom.auditorAgentId || auditorAgentId,
+        timestamp: custom.timestamp || new Date().toISOString(),
+      });
+    }
+
+    const report = this.audit({
+      target: aggregatedOutputs?.runId || 'hierarchical-run',
+      ponytailMode: this.ponytailMode,
+      researchReport,
+      claims,
+      toolCalls,
+      sinceTimestamp,
+      outputs: [JSON.stringify(aggregatedOutputs || {})].slice(0, 1),
+      trace: { errors: tasks.filter((t) => t.status === 'failed').map((t) => t.error || t.taskId) },
+    });
+
+    const checkedCriteria = [];
+    const gaps = [];
+    const recommendedActions = [];
+
+    const hasObjective = String(objective || '').trim().length > 0;
+    const failedTasks = tasks.filter((t) => t.status === 'failed');
+    const cancelledTasks = tasks.filter((t) => t.status === 'cancelled');
+    const skippedTasks = tasks.filter((t) => t.status === 'skipped');
+    const completedTasks = tasks.filter((t) => t.status === 'completed');
+
+    checkedCriteria.push({
+      criterion: 'objective_defined',
+      passed: hasObjective,
+      evidence: hasObjective ? `Objective: "${String(objective).slice(0, 80)}"` : 'Empty objective',
+    });
+
+    const noCriticalSecurity = !report.findings.some(
+      (f) =>
+        (f.category === 'security_boundary' || f.category === 'secret_leak' || f.category === 'injection_or_hook') &&
+        (f.severity === 'critical' || f.severity === 'high')
+    );
+    checkedCriteria.push({
+      criterion: 'security_and_redaction',
+      passed: noCriticalSecurity,
+      evidence: noCriticalSecurity
+        ? 'No blocking security, injection, or secret-leak findings.'
+        : 'Blocking security or redaction findings detected.',
+    });
+    if (!noCriticalSecurity) {
+      gaps.push('Blocking security or secret-redaction finding detected.');
+      recommendedActions.push('Remediate security/redaction violation before finalizing.');
+    }
+
+    const tasksCompletedOk = failedTasks.length === 0 && cancelledTasks.length === 0 && completedTasks.length > 0;
+    checkedCriteria.push({
+      criterion: 'task_execution_completeness',
+      passed: tasksCompletedOk,
+      evidence: `completed=${completedTasks.length}, failed=${failedTasks.length}, skipped=${skippedTasks.length}, cancelled=${cancelledTasks.length}`,
+    });
+    if (failedTasks.length > 0) {
+      gaps.push(`${failedTasks.length} task(s) failed: ${failedTasks.map((t) => t.taskId).join(', ')}`);
+      recommendedActions.push('Retry or revise failed branch before marking objective met.');
+    }
+
+    const hasSummaryOutput = Boolean(
+      aggregatedOutputs?.summary ||
+        (Array.isArray(aggregatedOutputs?.outputs) && aggregatedOutputs.outputs.length > 0) ||
+        completedTasks.some((t) => t.result !== null && t.result !== undefined)
+    );
+    checkedCriteria.push({
+      criterion: 'non_empty_output',
+      passed: hasSummaryOutput,
+      evidence: hasSummaryOutput ? 'Aggregated output payload present.' : 'No aggregated output produced.',
+    });
+    if (!hasSummaryOutput) {
+      gaps.push('Aggregated result lacks usable output content.');
+      recommendedActions.push('Run synthesis/revision to produce grounded output.');
+    }
+
+    let verdict = 'PASS';
+    let objectiveMet = true;
+
+    if (!noCriticalSecurity || cancelledTasks.length > 0) {
+      verdict = 'FAIL';
+      objectiveMet = false;
+    } else if (failedTasks.length > 0 || !hasSummaryOutput || !report.passed) {
+      verdict = revisionCount < maxAuditRevisions ? 'NEEDS_REVISION' : 'FAIL';
+      objectiveMet = false;
+    }
+
+    const auditVerdict = AuditVerdictSchema.parse({
+      verdict,
+      objectiveMet,
+      checkedCriteria,
+      gaps,
+      recommendedActions,
+      auditorAgentId,
+      timestamp: new Date().toISOString(),
+    });
+
+    logAuditEvent(
+      {
+        eventType: 'audit_verdict',
+        target: aggregatedOutputs?.runId || 'hierarchical-run',
+        verdict: auditVerdict.verdict,
+        objectiveMet: auditVerdict.objectiveMet,
+        gaps: auditVerdict.gaps,
+      },
+      this.auditLogPath
+    );
+
+    return auditVerdict;
   }
 
   #checkSecurityBoundaries(input, findings) {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SkillRecommendationSchema } from './schemas.js';
 import { scanUntrustedInput } from './security.js';
+import { assertExternalSearchAuthorized } from './skill-resolution-gate.js';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 
@@ -186,9 +187,16 @@ export class GitHubDiscovery {
    * Searches, inspects, scores, and ranks GitHub candidates for a task objective.
    * @param {string} query
    * @param {string} [taskObjective]
-   * @param {{ limit?: number }} [options]
+   * @param {{ limit?: number, resolutionDecision?: object, explicitUserSearch?: boolean, enforceSkillGate?: boolean }} [options]
    */
   async discover(query, taskObjective = query, options = {}) {
+    if (options.enforceSkillGate === true || options.resolutionDecision !== undefined) {
+      assertExternalSearchAuthorized({
+        resolutionDecision: options.resolutionDecision ?? null,
+        explicitUserSearch: options.explicitUserSearch === true,
+        source: 'GitHubDiscovery.discover',
+      });
+    }
     const { items, fromCache, rateLimited } = await this.searchRepositories(query, options);
     const recommendations = await Promise.all(
       items.map((repo) => this.inspectRepository(repo, taskObjective))

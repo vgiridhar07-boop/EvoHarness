@@ -19,21 +19,22 @@ const SECRET_PATTERNS = [
 
 const SENSITIVE_OBJECT_KEYS = /^(?:token|api_?key|secret|password|passwd|cookie|cookies|authorization|auth|private_?key)$/i;
 
-const ENV_SECRET_KEYS = [
-  'GITHUB_TOKEN',
-  'FIRECRAWL_API_KEY',
-  'OBSIDIAN_REST_API_KEY',
-  'OPENAI_API_KEY',
-  'ANTHROPIC_API_KEY',
-];
+const ENV_SECRET_NAME_RE = /(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|COOKIE|CREDENTIAL|AUTH)/i;
+
+function getDynamicEnvSecretValues() {
+  const values = [];
+  for (const [k, v] of Object.entries(process.env)) {
+    if (typeof v === 'string' && v.length >= 6 && ENV_SECRET_NAME_RE.test(k)) {
+      values.push(v);
+    }
+  }
+  return values;
+}
 
 function redactString(value, extraSecrets = []) {
   let out = value;
-  for (const key of ENV_SECRET_KEYS) {
-    const envVal = process.env[key];
-    if (envVal && envVal.length >= 6) {
-      out = out.split(envVal).join(REDACTED);
-    }
+  for (const envVal of getDynamicEnvSecretValues()) {
+    out = out.split(envVal).join(REDACTED);
   }
   for (const secret of extraSecrets) {
     if (typeof secret === 'string' && secret.length >= 4) {
@@ -145,15 +146,177 @@ export function scanUntrustedInput(text) {
 }
 
 export const ROLE_TOOL_ALLOWLISTS = Object.freeze({
+  orchestrator: ['*'],
   coordinator: ['*'],
+  supervisor: [
+    'skill_registry',
+    'obsidian_read',
+    'obsidian_write',
+    'github_search',
+    'github_api',
+    'firecrawl',
+    'playwright_read',
+    'playwright_cdp',
+    'playwright_navigate',
+    'playwright_snapshot',
+    'security_scan',
+    'task_plan',
+    'ponytail_audit',
+    'read_file',
+    'mcp_call',
+    'worktree_create',
+    'test_runner',
+    'evaluator',
+  ],
   planner: ['skill_registry', 'obsidian_read', 'github_search', 'security_scan', 'task_plan'],
   researcher: ['firecrawl', 'github_api', 'playwright_read', 'mcp_call', 'security_scan'],
   browser: ['playwright_cdp', 'playwright_navigate', 'playwright_snapshot', 'playwright_action', 'playwright_screenshot'],
   memory: ['obsidian_read', 'obsidian_write', 'obsidian_rest', 'obsidian_fs'],
   evolution: ['worktree_create', 'test_runner', 'evaluator', 'git_diff', 'git_rollback'],
   auditor: ['read_file', 'security_scan', 'ponytail_audit', 'obsidian_read'],
+  custom: ['read_file', 'obsidian_read', 'security_scan'],
   readonly: ['read_file', 'obsidian_read', 'security_scan'],
 });
+
+/**
+ * Computes attenuated child tool allowlist constrained strictly to parent scope.
+ * Never allows a child to escalate privileges beyond its parent.
+ */
+export function attenuateTools(parentAllowedTools = [], roleTools = []) {
+  const parentSet = new Set(Array.isArray(parentAllowedTools) ? parentAllowedTools : []);
+  const childList = Array.isArray(roleTools) ? roleTools : [];
+  if (parentSet.has('*')) {
+    return Array.from(new Set(childList));
+  }
+  if (childList.includes('*')) {
+    return Array.from(parentSet);
+  }
+  return Array.from(new Set(childList.filter((t) => parentSet.has(t))));
+}
+
+/**
+ * Validates whether an agent instance (role + attenuated allowedTools) may invoke toolName.
+ */
+export function isAgentToolAllowed(agentOrRole, toolName) {
+  if (typeof agentOrRole === 'string') return isToolAllowed(agentOrRole, toolName);
+  if (!agentOrRole) return false;
+  const allowlist = Array.isArray(agentOrRole.allowedTools) ? agentOrRole.allowedTools : [];
+  if (!allowlist.includes('*') && !allowlist.includes(toolName)) return false;
+  return isToolAllowed(agentOrRole.role, toolName);
+}
+
+/**
+ * Asserts both role-level and instance-level (attenuated) tool permission.
+ */
+export function assertAgentToolAllowed(agent, toolName, logPath = 'logs/audit.jsonl') {
+  const ok = isAgentToolAllowed(agent, toolName);
+  if (!ok) {
+    logAuditEvent(
+      {
+        eventType: 'tool_access_denied',
+        runId: agent?.runId || null,
+        agentId: agent?.agentId || null,
+        role: agent?.role || 'unknown',
+        toolName,
+        allowed: false,
+      },
+      logPath
+    );
+    const err = new Error(
+      `Tool "${toolName}" is not allowed for agent "${agent?.agentId || 'unknown'}" (role="${agent?.role || 'unknown'}")`
+    );
+    err.code = 'TOOL_ACCESS_DENIED';
+    throw err;
+  }
+  return true;
+}
+
+/**
+ * Validates hierarchical spawn delegation rules (depth, total agents, children cap, loop prevention).
+ */
+export function validateDelegation({
+  parent = null,
+  childRole,
+  childLevel,
+  normalizedObjective = '',
+  totalSpawned = 0,
+  parentChildrenCount = 0,
+  ancestorChain = [],
+  hierarchyConfig = {},
+  logPath = 'logs/audit.jsonl',
+}) {
+  const maxDepth = hierarchyConfig.maxDepth ?? 4;
+  const maxTotalAgents = hierarchyConfig.maxTotalAgents ?? 15;
+  const maxChildrenPerAgent = hierarchyConfig.maxChildrenPerAgent ?? 6;
+
+  const deny = (reason, code = 'DELEGATION_DENIED') => {
+    logAuditEvent(
+      {
+        eventType: 'delegation_denied',
+        runId: parent?.runId || null,
+        parentAgentId: parent?.agentId || null,
+        childRole,
+        childLevel,
+        code,
+        reason,
+      },
+      logPath
+    );
+    const err = new Error(reason);
+    err.code = code;
+    throw err;
+  };
+
+  if (childLevel > maxDepth) {
+    deny(`Spawn denied: level ${childLevel} exceeds maxDepth=${maxDepth}.`, 'MAX_DEPTH_EXCEEDED');
+  }
+  if (totalSpawned >= maxTotalAgents) {
+    deny(`Spawn denied: total agents ${totalSpawned} reached maxTotalAgents=${maxTotalAgents}.`, 'MAX_AGENTS_EXCEEDED');
+  }
+  if (parent && parentChildrenCount >= maxChildrenPerAgent) {
+    deny(
+      `Spawn denied: parent ${parent.agentId} reached maxChildrenPerAgent=${maxChildrenPerAgent}.`,
+      'MAX_CHILDREN_EXCEEDED'
+    );
+  }
+  if (
+    normalizedObjective &&
+    ancestorChain.some(
+      (anc) =>
+        anc.role === childRole &&
+        String(anc.objective || '').trim().toLowerCase() === normalizedObjective
+    )
+  ) {
+    deny(
+      `Spawn denied: recursive loop detected for role "${childRole}" with identical objective.`,
+      'RECURSIVE_SPAWN_LOOP'
+    );
+  }
+
+  return true;
+}
+
+/**
+ * Alias of redactSecrets with recursive scrubbing across strings, arrays, objects,
+ * and dynamic process.env secrets.
+ */
+export function redactSensitiveData(input, extraSecrets = []) {
+  return redactSecrets(input, extraSecrets);
+}
+
+/**
+ * Sanitizes errors before propagating across agents, logs, or UI streams.
+ */
+export function sanitizeErrorMessage(err, extraSecrets = []) {
+  const raw =
+    typeof err === 'string'
+      ? err
+      : err && typeof err.message === 'string'
+        ? err.message
+        : String(err ?? 'Unknown error');
+  const firstLine = raw.split(/\r?\n/)[0].slice(0, 500);
+  return redactSecrets(firstLine, extraSecrets);
+}
 
 export function isToolAllowed(role, toolName) {
   const allowlist = ROLE_TOOL_ALLOWLISTS[role];

@@ -368,21 +368,45 @@ export class ModelManager {
       today: { requests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, errors: 0 },
       total: { requests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, errors: 0 },
       byModel: {},
+      byDate: [],
+      avgLatencyMs: null,
       quotaNote:
         'Soft limits track local harness usage only. Provider-side billing quotas and rate limits are enforced separately by each provider.',
     };
+
+    const byDateMap = new Map();
+    let latencySum = 0;
+    let latencyCount = 0;
 
     for (const r of records) {
       const prompt = Number(r.promptTokens) || 0;
       const completion = Number(r.completionTokens) || 0;
       const total = prompt + completion;
-      const isToday = typeof r.timestamp === 'string' && r.timestamp.startsWith(todayPrefix);
+      const dateKey = typeof r.timestamp === 'string' && r.timestamp.length >= 10
+        ? r.timestamp.slice(0, 10)
+        : null;
+      const isToday = dateKey === todayPrefix;
+      const lat = Number(r.latencyMs);
+      if (Number.isFinite(lat) && lat >= 0) {
+        latencySum += lat;
+        latencyCount += 1;
+      }
 
       summary.total.requests += 1;
       summary.total.promptTokens += prompt;
       summary.total.completionTokens += completion;
       summary.total.totalTokens += total;
       if (!r.ok) summary.total.errors += 1;
+
+      if (dateKey) {
+        if (!byDateMap.has(dateKey)) {
+          byDateMap.set(dateKey, { date: dateKey, requests: 0, tokens: 0, errors: 0 });
+        }
+        const bucket = byDateMap.get(dateKey);
+        bucket.requests += 1;
+        bucket.tokens += total;
+        if (!r.ok) bucket.errors += 1;
+      }
 
       if (isToday) {
         summary.today.requests += 1;
@@ -410,6 +434,11 @@ export class ModelManager {
       summary.byModel[key].totalTokens += total;
       if (!r.ok) summary.byModel[key].errors += 1;
     }
+
+    summary.byDate = Array.from(byDateMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14);
+    summary.avgLatencyMs = latencyCount > 0 ? Math.round(latencySum / latencyCount) : null;
 
     return summary;
   }

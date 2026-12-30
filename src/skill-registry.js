@@ -26,6 +26,10 @@ export const DEFAULT_LIFEOS_SKILLS_DIR = path.resolve(
   process.cwd(),
   'references/LifeOS/LifeOS/install/skills'
 );
+export const DEFAULT_VERCEL_SKILLS_DIR = path.resolve(
+  process.cwd(),
+  'references/vercel-skills/skills'
+);
 
 /**
  * Parses YAML-like frontmatter from a SKILL.md file without external dependencies.
@@ -134,13 +138,14 @@ export class SkillRegistry {
     this.karpathySkillsDir = options.karpathySkillsDir ?? DEFAULT_KARPATHY_SKILLS_DIR;
     this.untangleSkillsDir = options.untangleSkillsDir ?? DEFAULT_UNTANGLE_SKILLS_DIR;
     this.lifeOsSkillsDir = options.lifeOsSkillsDir ?? DEFAULT_LIFEOS_SKILLS_DIR;
+    this.vercelSkillsDir = options.vercelSkillsDir ?? DEFAULT_VERCEL_SKILLS_DIR;
     this.entries = new Map();
     this.mcpTools = options.mcpTools ?? [];
     this.localTools = options.localTools ?? [];
   }
 
   /**
-   * Loads Ponytail skills, Obsidian skills, Superpowers skills, Karpathy guidelines skills, Untangle skills, LifeOS skills, and configured MCP/local tools.
+   * Loads Ponytail skills, Obsidian skills, Superpowers skills, Karpathy guidelines skills, Untangle skills, LifeOS skills, Vercel skills, and configured MCP/local tools.
    * @returns {this}
    */
   loadAll() {
@@ -150,6 +155,7 @@ export class SkillRegistry {
     this.loadKarpathySkills();
     this.loadUntangleSkills();
     this.loadLifeOsSkills();
+    this.loadVercelSkills();
     this.loadConfiguredTools();
     return this;
   }
@@ -339,6 +345,44 @@ export class SkillRegistry {
   }
 
   /**
+   * Loads Vercel Skills suite from references/vercel-skills/skills/*.
+   */
+  loadVercelSkills() {
+    if (!this.vercelSkillsDir || !fs.existsSync(this.vercelSkillsDir)) {
+      return [];
+    }
+
+    const loaded = [];
+    for (const dirent of fs.readdirSync(this.vercelSkillsDir, { withFileTypes: true })) {
+      if (!dirent.isDirectory()) continue;
+      const skillFile = path.join(this.vercelSkillsDir, dirent.name, 'SKILL.md');
+      if (!fs.existsSync(skillFile)) continue;
+
+      const raw = fs.readFileSync(skillFile, 'utf8');
+      const { frontmatter } = parseSkillFrontmatter(raw);
+      const name = frontmatter.name || dirent.name;
+      if (this.entries.has(name)) continue;
+
+      const description = frontmatter.description || `Vercel skill: ${name}`;
+      const entry = {
+        name,
+        kind: 'skill',
+        source: 'vercel-skills',
+        path: skillFile,
+        description,
+        license: frontmatter.license || 'MIT',
+        capabilities: inferCapabilities(name, description),
+        installed: true,
+        requiresApproval: false,
+        compatible: true,
+      };
+      this.register(entry);
+      loaded.push(entry);
+    }
+    return loaded;
+  }
+
+  /**
    * Loads Obsidian skills from references/obsidian-skills/plugins/obsidian/skills/*.
    */
   loadObsidianSkills() {
@@ -394,7 +438,7 @@ export class SkillRegistry {
         kind: 'local_tool',
         source: 'local',
         description: 'Playwright + CDP browser automation and extraction',
-        capabilities: ['browser', 'web', 'research'],
+        capabilities: ['browser', 'browser_automation', 'web', 'research', 'scrape'],
         installed: true,
         requiresApproval: false,
         compatible: true,
@@ -404,7 +448,8 @@ export class SkillRegistry {
         kind: 'local_tool',
         source: 'local',
         description: 'Multi-provider research pipeline (Firecrawl, GitHub, Playwright)',
-        capabilities: ['research', 'verification'],
+        capabilities: ['research', 'verification', 'web_search', 'firecrawl'],
+        configKeys: ['FIRECRAWL_API_KEY'],
         installed: true,
         requiresApproval: false,
         compatible: true,
@@ -414,7 +459,7 @@ export class SkillRegistry {
         kind: 'local_tool',
         source: 'local',
         description: 'GitHub REST/Search skill and MCP server discovery',
-        capabilities: ['github', 'discovery'],
+        capabilities: ['github_discovery', 'discovery'],
         installed: true,
         requiresApproval: false,
         compatible: true,
@@ -424,7 +469,7 @@ export class SkillRegistry {
         kind: 'local_tool',
         source: 'local',
         description: 'Persistent Obsidian vault memory reader/writer',
-        capabilities: ['obsidian', 'memory'],
+        capabilities: ['obsidian', 'memory', 'memory_notes', 'notes', 'vault'],
         installed: true,
         requiresApproval: false,
         compatible: true,
@@ -516,6 +561,190 @@ export class SkillRegistry {
       if (entry.capabilities.some((c) => c.toLowerCase() === needle)) return true;
       return (entry.description || '').toLowerCase().includes(needle);
     });
+  }
+
+  /**
+   * Returns a unified, live snapshot of all locally available skills and tools
+   * across inbuilt registry entries, installed PluginStore skills, and MarketplaceManager
+   * capabilities/MCP servers.
+   *
+   * @param {object} [options]
+   * @param {object|null} [options.marketplaceManager]
+   * @param {object|null} [options.pluginStore]
+   * @param {object|null} [options.secretsVault]
+   * @param {Record<string, string|undefined>} [options.env]
+   * @param {string|null} [options.agentRole]
+   * @param {boolean} [options.includeDisabled]
+   * @returns {Array<{
+   *   id: string,
+   *   name: string,
+   *   source: 'inbuilt' | 'installed' | 'mcp',
+   *   description: string,
+   *   capabilities: string[],
+   *   status: 'ready' | 'needs_config' | 'disabled',
+   *   missingConfigKeys: string[],
+   *   origin: string,
+   *   path: string | null,
+   * }>}
+   */
+  getUnifiedLocalInventory(options = {}) {
+    const {
+      marketplaceManager = null,
+      pluginStore = null,
+      secretsVault = null,
+      env = process.env,
+      agentRole = null,
+      includeDisabled = true,
+    } = options;
+
+    const isKeyPresent = (keyName) => {
+      if (!keyName) return false;
+      if (secretsVault && typeof secretsVault.getKeyStatus === 'function') {
+        const statusMap = secretsVault.getKeyStatus([keyName]);
+        if (statusMap?.[keyName]?.present) return true;
+      }
+      return Boolean(env && env[keyName]);
+    };
+
+    const resolveConfigState = (requiredKeys = [], explicitStatus = null, lastError = '') => {
+      const normalizedKeys = Array.from(
+        new Set(
+          (Array.isArray(requiredKeys) ? requiredKeys : [])
+            .map((k) => (typeof k === 'string' ? k : k?.name))
+            .filter(Boolean)
+        )
+      );
+      const missingConfigKeys = normalizedKeys.filter((k) => !isKeyPresent(k));
+
+      if (missingConfigKeys.length === 0 && explicitStatus === 'needs_key' && lastError) {
+        const match = String(lastError).match(/Missing bound secret\(s\)[^:]*:\s*(.+)/i);
+        if (match) {
+          for (const parsedKey of match[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+            if (!missingConfigKeys.includes(parsedKey)) missingConfigKeys.push(parsedKey);
+          }
+        }
+      }
+
+      if (explicitStatus === 'disabled') {
+        return { status: 'disabled', missingConfigKeys };
+      }
+      if (explicitStatus === 'needs_key' || missingConfigKeys.length > 0) {
+        return { status: 'needs_config', missingConfigKeys };
+      }
+      if (explicitStatus === 'error') {
+        return { status: 'disabled', missingConfigKeys };
+      }
+      return { status: 'ready', missingConfigKeys: [] };
+    };
+
+    const byId = new Map();
+    const upsert = (descriptor) => {
+      if (!descriptor || !descriptor.id) return;
+      if (!includeDisabled && descriptor.status === 'disabled') return;
+      byId.set(descriptor.id, descriptor);
+    };
+
+    // 1. Inbuilt skills, core local tools, and configured MCP tools from this SkillRegistry
+    for (const entry of this.list()) {
+      const id = entry.id || entry.name;
+      const source = entry.kind === 'mcp_tool' || entry.source === 'mcp' ? 'mcp' : 'inbuilt';
+      const requiredKeys = entry.configKeys || entry.requiredSecrets || [];
+      const explicitStatus = entry.installed === false ? 'disabled' : null;
+      const { status, missingConfigKeys } = resolveConfigState(requiredKeys, explicitStatus);
+
+      upsert({
+        id,
+        name: entry.name,
+        source,
+        description: entry.description || '',
+        capabilities: Array.from(
+          new Set((entry.capabilities || []).map((c) => String(c).toLowerCase()))
+        ),
+        status,
+        missingConfigKeys,
+        origin: entry.source || 'local',
+        path: entry.path || null,
+      });
+    }
+
+    // 2. User-installed external skills from PluginStore
+    if (pluginStore && typeof pluginStore.listPluginsAndSkills === 'function') {
+      const { installed = [] } = pluginStore.listPluginsAndSkills();
+      for (const item of installed) {
+        const id = item.id || item.name;
+        const caps = inferCapabilities(item.name || id, item.description || '');
+        if (item.category) caps.push(String(item.category).toLowerCase());
+        const status = item.enabled === false ? 'disabled' : 'ready';
+        upsert({
+          id,
+          name: item.name || id,
+          source: 'installed',
+          description: item.description || '',
+          capabilities: Array.from(new Set(caps.map((c) => String(c).toLowerCase()))),
+          status,
+          missingConfigKeys: [],
+          origin: item.source || 'plugin-store',
+          path: item.skillPath || null,
+        });
+      }
+    }
+
+    // 3. Installed capabilities and MCP servers from MarketplaceManager
+    if (marketplaceManager && typeof marketplaceManager.listInstalled === 'function') {
+      for (const cap of marketplaceManager.listInstalled()) {
+        const allowedAgents = cap.permissions?.allowedAgents || [];
+        const authorized =
+          !agentRole ||
+          allowedAgents.length === 0 ||
+          allowedAgents.includes(agentRole) ||
+          allowedAgents.includes('*');
+
+        const requiredKeys = cap.transportConfig?.requiredKeys || cap.requiredSecrets || [];
+        const explicitStatus = !cap.enabled
+          ? 'disabled'
+          : !authorized
+            ? 'disabled'
+            : cap.status === 'needs_key'
+              ? 'needs_key'
+              : cap.status === 'error'
+                ? 'error'
+                : cap.status === 'operational'
+                  ? 'operational'
+                  : 'disabled';
+
+        const { status, missingConfigKeys } = resolveConfigState(
+          requiredKeys,
+          explicitStatus,
+          cap.lastError || ''
+        );
+
+        const derivedCaps = new Set(inferCapabilities(cap.name || cap.id, cap.description || ''));
+        for (const tag of cap.tags || []) derivedCaps.add(String(tag).toLowerCase());
+        for (const tool of cap.discoveredTools || []) {
+          for (const c of inferCapabilities(tool.name || '', tool.description || '')) {
+            derivedCaps.add(c);
+          }
+        }
+        if (cap.capabilityType) derivedCaps.add(String(cap.capabilityType).toLowerCase());
+
+        upsert({
+          id: cap.id,
+          name: cap.name || cap.id,
+          source: cap.capabilityType === 'mcp_server' ? 'mcp' : 'installed',
+          description:
+            cap.description ||
+            (cap.discoveredTools || []).map((t) => t.name).filter(Boolean).join(', ') ||
+            '',
+          capabilities: Array.from(derivedCaps),
+          status,
+          missingConfigKeys,
+          origin: cap.connectorId || 'marketplace',
+          path: cap.transportConfig?.skillPath || null,
+        });
+      }
+    }
+
+    return Array.from(byId.values());
   }
 }
 

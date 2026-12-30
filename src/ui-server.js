@@ -15,7 +15,12 @@ import { scanCapabilitySecurity } from './marketplace-scanner.js';
 import { createMarketplaceManager } from './marketplace-manager.js';
 import { createMarketplaceOrchestrator } from './marketplace-orchestrator.js';
 import { classifyIntent, INTENT_TYPES } from './intent-gate.js';
-import { readAuditLog, redactSecrets } from './security.js';
+import {
+  buildSkillResolutionPromptBlock,
+  evaluateSkillResolutionGate,
+  RESOLUTION_TYPES,
+} from './skill-resolution-gate.js';
+import { readAuditLog, redactSecrets, ROLE_TOOL_ALLOWLISTS } from './security.js';
 import { renderHtmlApp } from './ui-client.js';
 
 const RunRequestSchema = z.object({
@@ -160,15 +165,17 @@ function listCandidates(candidatesRoot) {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function buildSystemPrompt(pluginStore, activeSkillIds) {
+function buildSystemPrompt(pluginStore, activeSkillIds, localInventory = []) {
   const { inbuilt, installed } = pluginStore.listPluginsAndSkills();
   const enabledInstalled = installed.filter((s) => s.enabled);
   const allActive = [...inbuilt, ...enabledInstalled].filter(
     (s) => !activeSkillIds || activeSkillIds.length === 0 || activeSkillIds.includes(s.id) || s.inbuilt
   );
-  return allActive
+  const skillsText = allActive
     .map((s) => `[Skill: ${s.name}${s.inbuilt ? ' (INBUILT)' : ''}]\n${s.instructions || s.description || ''}`)
     .join('\n\n');
+  const policyBlock = buildSkillResolutionPromptBlock(localInventory);
+  return `${policyBlock}\n\n${skillsText}`;
 }
 
 /**
@@ -235,6 +242,244 @@ export function createUiServer(options = {}) {
     });
 
   const respond = (res, code, data) => sendJson(res, code, data, secretsVault);
+  let activeRuns = 0;
+
+  const buildDashboardPayload = async () => {
+    const status = orchestrator.getStatus();
+    const events = readAuditLog(orchestrator.auditLogPath);
+    const usage = modelManager.getUsageSummary();
+    const modelsData = await modelManager.listModels({ probeLocal: false });
+    const vaultFiles = listVaultFiles(orchestrator.memory.vaultPath);
+    const installedCaps = marketplaceManager.listInstalled();
+    const secretBadge = secretsVault.getVaultBadgeSummary();
+    const apiKeys = secretsVault.listApiKeys();
+    const envReadiness = getEnvReadiness();
+    const localInventory =
+      typeof orchestrator.registry?.getUnifiedLocalInventory === 'function'
+        ? orchestrator.registry.getUnifiedLocalInventory({
+            marketplaceManager,
+            pluginStore,
+            secretsVault,
+          })
+        : [];
+
+    // 1. Live Task KPIs from audit log orchestrator_run_complete events + activeRuns
+    const runEvents = events.filter((e) => e.eventType === 'orchestrator_run_complete');
+    const completedTasks = runEvents.filter((e) => e.auditPassed !== false).length;
+    const failedTasks = runEvents.filter((e) => e.auditPassed === false).length;
+    const runningTasks = activeRuns;
+    const latestGate = [...events].reverse().find((e) => e.eventType === 'skill_gate:evaluated') || null;
+    const pendingApprovals = events.filter(
+      (e) => e.eventType === 'approval_gate_decision' && e.approved === false
+    ).length;
+    const pendingTasks =
+      latestGate?.resolution === 'CONFIG_REQUIRED' ? 1 : 0;
+    const totalTasks = completedTasks + failedTasks + runningTasks + pendingTasks;
+
+    // Real daily task completion series from audit timestamps (only if >= 2 dates exist)
+    const taskDateMap = new Map();
+    for (const ev of runEvents) {
+      if (typeof ev.timestamp !== 'string' || ev.timestamp.length < 10) continue;
+      const d = ev.timestamp.slice(0, 10);
+      if (!taskDateMap.has(d)) {
+        taskDateMap.set(d, { date: d, total: 0, completed: 0, failed: 0 });
+      }
+      const b = taskDateMap.get(d);
+      b.total += 1;
+      if (ev.auditPassed === false) b.failed += 1;
+      else b.completed += 1;
+    }
+    const taskSeries = Array.from(taskDateMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14);
+
+    // 2. Live Agent Management Registry
+    const configuredSubagents = orchestrator.manifest?.components?.subagents?.entries || [];
+    const agentNames = Array.from(
+      new Set(['orchestrator', ...configuredSubagents.map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean)])
+    );
+    const lastRunEvent = runEvents[runEvents.length - 1] || null;
+    const agents = agentNames.map((name) => {
+      const allowlist = ROLE_TOOL_ALLOWLISTS[name] || ROLE_TOOL_ALLOWLISTS.coordinator || [];
+      let agentStatus = 'idle';
+      if (activeRuns > 0 && name === 'orchestrator') agentStatus = 'active';
+      else if (lastRunEvent && name === 'auditor' && lastRunEvent.auditPassed === false) agentStatus = 'failed';
+      else if (lastRunEvent && (name === 'orchestrator' || name === 'planner' || name === 'auditor')) {
+        const ageMs = Date.now() - Date.parse(lastRunEvent.timestamp || '');
+        if (Number.isFinite(ageMs) && ageMs < 5 * 60 * 1000) agentStatus = 'active';
+      }
+      return {
+        id: name,
+        name: name.charAt(0).toUpperCase() + name.slice(1),
+        role: name,
+        status: agentStatus,
+        allowedTools: allowlist,
+      };
+    });
+    const agentSummary = {
+      total: agents.length,
+      active: agents.filter((a) => a.status === 'active').length,
+      idle: agents.filter((a) => a.status === 'idle').length,
+      failed: agents.filter((a) => a.status === 'failed').length,
+      orchestratorStatus: activeRuns > 0 ? 'running' : 'ready',
+      avgResponseMs: usage.avgLatencyMs,
+      agents,
+    };
+
+    // 3. Live System Health probes (real ratios, zero fake percentages)
+    const manifestComps = Object.values(orchestrator.manifest?.components || {});
+    const enabledServices = manifestComps.filter((c) => c.enabled).length;
+    const vaultExists = fs.existsSync(orchestrator.memory.vaultPath);
+    const modelsList = modelsData.models || [];
+    const readyModels = modelsList.filter((m) => m.ready).length;
+    const mcpCaps = installedCaps.filter((c) => c.capabilityType === 'mcp_server');
+    const operationalMcp = mcpCaps.filter((c) => c.enabled && c.status === 'operational').length;
+    const readyLocalTools = localInventory.filter((i) => i.source === 'inbuilt' && i.status === 'ready').length;
+
+    const health = {
+      overall: vaultExists && enabledServices === manifestComps.length ? 'healthy' : 'degraded',
+      services: { ok: enabledServices, total: manifestComps.length, status: enabledServices === manifestComps.length ? 'healthy' : 'degraded' },
+      vault: { ok: vaultExists ? 1 : 0, total: 1, notesCount: vaultFiles.length, status: vaultExists ? 'healthy' : 'error' },
+      models: { ok: readyModels, total: modelsList.length, status: readyModels > 0 ? 'healthy' : 'degraded' },
+      tools: {
+        ok: mcpCaps.length > 0 ? operationalMcp : readyLocalTools,
+        total: mcpCaps.length > 0 ? mcpCaps.length : localInventory.filter((i) => i.source === 'inbuilt').length,
+        mcpActive: operationalMcp,
+        mcpTotal: mcpCaps.length,
+        status: mcpCaps.some((c) => c.status === 'error') ? 'degraded' : 'healthy',
+      },
+    };
+
+    // 4. Capability Intelligence (latest skill_gate:evaluated + approvals)
+    const latestRun = lastRunEvent;
+    const capabilityIntel = {
+      status: latestGate ? latestGate.resolution : 'idle',
+      feasibility: latestGate
+        ? latestGate.canCompleteWithLocalSkills
+          ? 'capable'
+          : latestGate.resolution === 'CONFIG_REQUIRED'
+            ? 'config_required'
+            : 'gap_detected'
+        : 'idle',
+      reasoning: latestGate?.reasoning || latestGate?.reason || '',
+      matchedLocalSkills: latestGate?.matchedLocalSkills || [],
+      missingCapabilities: latestGate?.missingCapabilities || [],
+      missingConfigSkills: latestGate?.missingConfigSkills || [],
+      missingCount: Array.isArray(latestGate?.missingCapabilities) ? latestGate.missingCapabilities.length : 0,
+      pendingApprovalsCount: pendingApprovals,
+      pipeline: {
+        analyze: latestGate ? 'completed' : 'idle',
+        discover: !latestGate
+          ? 'idle'
+          : latestGate.shouldSearchExternalSkills
+            ? 'completed'
+            : 'skipped',
+        verify: !latestRun
+          ? 'idle'
+          : latestRun.auditPassed === false
+            ? 'failed'
+            : 'completed',
+      },
+    };
+
+    // 5. Recent Activity (last 10 real audit events)
+    const recentActivity = events.slice(-10).reverse().map((ev) => ({
+      eventType: ev.eventType || 'event',
+      timestamp: ev.timestamp || null,
+      summary:
+        ev.eventType === 'orchestrator_run_complete'
+          ? `Task ${ev.taskId || ev.runId} ${ev.auditPassed === false ? 'failed audit' : 'completed'}`
+          : ev.eventType === 'skill_gate:external_search_skipped'
+            ? `Skill gate skipped external search (${ev.resolution})`
+            : ev.eventType === 'skill_gate:gap_search_triggered'
+              ? `Gap search triggered (${(ev.missingCapabilities || []).map((m) => m.requiredCapability).join(', ') || ev.resolution})`
+              : ev.eventType === 'skill_gate:evaluated'
+                ? `Skill gate evaluated: ${ev.resolution}`
+                : ev.eventType === 'marketplace_installed'
+                  ? `Installed ${ev.capabilityId || 'capability'}`
+                  : ev.eventType === 'marketplace_gap_discovery'
+                    ? `Discovered ${ev.missingCount || 0} missing gap(s)`
+                    : ev.eventType === 'approval_gate_decision'
+                      ? `Approval ${ev.approved ? 'granted' : 'denied'}: ${ev.target || ev.action || ''}`
+                      : ev.eventType === 'research_report'
+                        ? `Research completed (${ev.findingCount || 0} findings)`
+                        : ev.eventType,
+      status:
+        ev.auditPassed === false || ev.eventType === 'tool_access_denied'
+          ? 'error'
+          : ev.approved === false || ev.resolution === 'CONFIG_REQUIRED'
+            ? 'warning'
+            : 'ok',
+    }));
+
+    // 6. Connected Resources (live vault + env + runtime state)
+    const hasKeyInVaultOrEnv = (keyName) => {
+      if (apiKeys.some((k) => k.keyName === keyName)) return true;
+      return Boolean(envReadiness[keyName]);
+    };
+    const hasGithub = hasKeyInVaultOrEnv('GITHUB_TOKEN');
+    const hasFirecrawl = hasKeyInVaultOrEnv('FIRECRAWL_API_KEY');
+    const hasBrowserCdp = Boolean(envReadiness.CHROME_CDP_URL);
+
+    const resources = [
+      {
+        id: 'github',
+        name: 'GitHub',
+        status: hasGithub ? 'connected' : 'not_configured',
+        detail: hasGithub ? 'Token set' : 'Not Configured',
+      },
+      {
+        id: 'firecrawl',
+        name: 'Firecrawl',
+        status: hasFirecrawl ? 'connected' : 'not_configured',
+        detail: hasFirecrawl ? 'API key set' : 'Not Configured',
+      },
+      {
+        id: 'mcp',
+        name: 'MCP Servers',
+        status: mcpCaps.some((c) => c.status === 'error')
+          ? 'error'
+          : operationalMcp > 0
+            ? 'connected'
+            : 'not_configured',
+        detail: mcpCaps.length > 0 ? `${operationalMcp} / ${mcpCaps.length} active` : '0 installed',
+      },
+      {
+        id: 'browser',
+        name: 'Browser / Playwright',
+        status: hasBrowserCdp ? 'connected' : 'ready',
+        detail: hasBrowserCdp ? 'CDP configured' : 'Local adapter ready',
+      },
+      {
+        id: 'vault',
+        name: 'Obsidian / Vault',
+        status: vaultExists ? 'connected' : 'error',
+        detail: vaultExists ? `${vaultFiles.length} notes` : 'Vault missing',
+      },
+    ];
+
+    return {
+      generatedAt: new Date().toISOString(),
+      status,
+      ponytailMode: status.ponytailMode,
+      vaultKeysCount: secretBadge.totalConfigured || 0,
+      tasks: {
+        total: totalTasks,
+        completed: completedTasks,
+        failed: failedTasks,
+        running: runningTasks,
+        pending: pendingTasks,
+        series: taskSeries,
+      },
+      usage,
+      agents: agentSummary,
+      health,
+      capabilityIntel,
+      recentActivity,
+      notificationsCount: pendingTasks + (mcpCaps.filter((c) => c.status === 'needs_key' || c.status === 'error').length),
+      resources,
+    };
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -243,6 +488,44 @@ export function createUiServer(options = {}) {
 
       if (req.method === 'GET' && pathname === '/') {
         return sendHtml(res, renderHtmlApp());
+      }
+
+      if (req.method === 'GET' && pathname === '/api/dashboard') {
+        return respond(res, 200, await buildDashboardPayload());
+      }
+
+      if (req.method === 'GET' && pathname === '/api/search') {
+        const q = (reqUrl.searchParams.get('q') || '').trim().toLowerCase();
+        if (!q) {
+          return respond(res, 200, { query: q, agents: [], tasks: [], skills: [], capabilities: [] });
+        }
+        const configuredSubagents = orchestrator.manifest?.components?.subagents?.entries || [];
+        const agentNames = Array.from(
+          new Set(['orchestrator', ...configuredSubagents.map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean)])
+        );
+        const agents = agentNames
+          .filter((n) => n.toLowerCase().includes(q))
+          .map((n) => ({ id: n, name: n.charAt(0).toUpperCase() + n.slice(1), view: 'agents' }));
+
+        const vaultFiles = listVaultFiles(orchestrator.memory.vaultPath);
+        const tasks = vaultFiles
+          .filter((f) => f.toLowerCase().includes(q))
+          .slice(0, 8)
+          .map((f) => ({ path: f, name: path.basename(f), view: 'vault' }));
+
+        const { inbuilt, installed } = pluginStore.listPluginsAndSkills();
+        const skills = [...inbuilt, ...installed]
+          .filter((s) => `${s.name || ''} ${s.description || ''} ${s.source || ''}`.toLowerCase().includes(q))
+          .slice(0, 8)
+          .map((s) => ({ name: s.name, source: s.source, description: (s.description || '').slice(0, 80), view: 'skills' }));
+
+        const capabilities = marketplaceManager
+          .listInstalled()
+          .filter((c) => `${c.id || ''} ${c.name || ''}`.toLowerCase().includes(q))
+          .slice(0, 6)
+          .map((c) => ({ id: c.id, name: c.name, status: c.status, view: 'installed' }));
+
+        return respond(res, 200, { query: q, agents, tasks, skills, capabilities });
       }
 
       if (req.method === 'GET' && pathname === '/api/status') {
@@ -616,7 +899,15 @@ export function createUiServer(options = {}) {
         }
 
         const { modelId, messages, activeSkills } = parsed.data;
-        const systemPrompt = buildSystemPrompt(pluginStore, activeSkills);
+        const localInventory =
+          typeof orchestrator.registry?.getUnifiedLocalInventory === 'function'
+            ? orchestrator.registry.getUnifiedLocalInventory({
+                marketplaceManager,
+                pluginStore,
+                secretsVault,
+              })
+            : [];
+        const systemPrompt = buildSystemPrompt(pluginStore, activeSkills, localInventory);
         const chatRes = await modelManager.chatWithModel({
           modelId,
           messages,
@@ -630,10 +921,24 @@ export function createUiServer(options = {}) {
           const hasLlmKey = badge.configuredLlmCount > 0;
           const intentResult = classifyIntent(lastUser, { hasLlmKey });
 
+          // Layer 2: Inbuilt-First Capability Resolution Gate (strictly before external discovery)
+          const skillResolution = await evaluateSkillResolutionGate({
+            objective: lastUser,
+            inventory: localInventory,
+            intentResult,
+            hasLlmKey,
+            auditLogPath,
+            persistAudit:
+              intentResult.intent !== INTENT_TYPES.CONVERSATIONAL &&
+              intentResult.intent !== INTENT_TYPES.GENERAL_QA,
+          });
+          const skillGateEvents = skillResolution.traceEvents || [];
+
           // Stage 1/2 Intent Gate: skip gap analysis, orchestrator subtasks, GitHub, and MCP Registry completely
           if (
-            intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
-            intentResult.intent === INTENT_TYPES.GENERAL_QA
+            skillResolution.resolution === RESOLUTION_TYPES.NATIVE_LLM_SUFFICIENT &&
+            (intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
+              intentResult.intent === INTENT_TYPES.GENERAL_QA)
           ) {
             // For general_qa when a default LLM key is configured, answer directly with that model (0 registry calls)
             if (intentResult.intent === INTENT_TYPES.GENERAL_QA && hasLlmKey && badge.defaultProvider) {
@@ -657,6 +962,8 @@ export function createUiServer(options = {}) {
                     mode: 'chat_direct',
                     intent: intentResult.intent,
                     intentReason: intentResult.reason,
+                    skillResolution,
+                    skillGateEvents,
                     modelId: direct.modelId || targetModelId,
                     reply: direct.reply,
                     latencyMs: direct.latencyMs,
@@ -680,6 +987,8 @@ export function createUiServer(options = {}) {
               mode: 'chat_direct',
               intent: intentResult.intent,
               intentReason: intentResult.reason,
+              skillResolution,
+              skillGateEvents,
               modelId,
               reply,
               needsLlmKey: !hasLlmKey,
@@ -688,7 +997,7 @@ export function createUiServer(options = {}) {
             });
           }
 
-          if (intentResult.intent === INTENT_TYPES.EXPLICIT_MARKETPLACE_SEARCH) {
+          if (skillResolution.resolution === RESOLUTION_TYPES.EXPLICIT_USER_SEARCH_REQUEST) {
             const marketplaceSession = await marketplaceOrchestrator.discoverAndRankForGaps({
               objective: lastUser,
               connectorRegistry,
@@ -696,20 +1005,26 @@ export function createUiServer(options = {}) {
               secretsVault,
               limitPerGap: 3,
               intentResult,
+              resolutionDecision: skillResolution,
+              explicitUserSearch: true,
             });
             const missingCount = marketplaceSession?.gaps?.missing?.length || 0;
             const coveredCount = marketplaceSession?.gaps?.covered?.length || 0;
             const reply =
               missingCount > 0
                 ? `Found ${missingCount} missing capability domain${missingCount === 1 ? '' : 's'} with ranked recommendations below.`
-                : coveredCount > 0
-                  ? 'Matching capabilities are already installed and operational.'
-                  : 'No matching missing capabilities detected.';
+                : marketplaceSession?.recommendations?.length > 0
+                  ? `Found ${marketplaceSession.recommendations.length} external search result group${marketplaceSession.recommendations.length === 1 ? '' : 's'} matching your explicit search.`
+                  : coveredCount > 0
+                    ? 'Matching capabilities are already installed and operational.'
+                    : 'No matching missing capabilities detected.';
             return respond(res, 200, {
               ok: true,
               mode: 'marketplace_discovery',
               intent: intentResult.intent,
               intentReason: intentResult.reason,
+              skillResolution,
+              skillGateEvents,
               modelId,
               reply,
               marketplaceSession,
@@ -717,33 +1032,76 @@ export function createUiServer(options = {}) {
             });
           }
 
-          // actionable_task -> Inventory check first, gap discovery only when missing & valid query
-          let marketplaceSession = null;
-          try {
-            marketplaceSession = await marketplaceOrchestrator.discoverAndRankForGaps({
-              objective: lastUser,
-              connectorRegistry,
-              manager: marketplaceManager,
-              secretsVault,
-              limitPerGap: 3,
-              intentResult,
+          if (skillResolution.resolution === RESOLUTION_TYPES.CONFIG_REQUIRED) {
+            const missingKeys = Array.from(
+              new Set(skillResolution.missingConfigSkills.flatMap((s) => s.missingKeys || []))
+            );
+            const skillNames = skillResolution.missingConfigSkills.map((s) => s.skillId).join(', ');
+            const reply = `Existing local skill(s) (${skillNames}) already cover this task, but require configuration${missingKeys.length ? `: ${missingKeys.join(', ')}` : ''}. External skill discovery was skipped.`;
+            return respond(res, 200, {
+              ok: true,
+              mode: 'config_required',
+              intent: intentResult.intent,
+              intentReason: intentResult.reason,
+              skillResolution,
+              skillGateEvents,
+              modelId,
+              reply,
+              missingConfigKeys: missingKeys,
+              marketplaceSession: null,
+              orchestratorResult: null,
             });
-          } catch {
-            marketplaceSession = null;
           }
 
-          const orchestratorResult = await orchestrator.run({ objective: lastUser }, { intentResult });
+          // actionable_task -> Only search externally if the Resolution Gate verified missingCapabilities
+          let marketplaceSession = null;
+          if (skillResolution.shouldSearchExternalSkills === true) {
+            try {
+              marketplaceSession = await marketplaceOrchestrator.discoverAndRankForGaps({
+                objective: lastUser,
+                connectorRegistry,
+                manager: marketplaceManager,
+                secretsVault,
+                limitPerGap: 3,
+                intentResult,
+                resolutionDecision: skillResolution,
+              });
+            } catch {
+              marketplaceSession = null;
+            }
+          }
+
+          activeRuns += 1;
+          let orchestratorResult;
+          try {
+            orchestratorResult = await orchestrator.run(
+              { objective: lastUser },
+              {
+                intentResult,
+                localInventory,
+                skillResolution,
+                skipDiscovery: !skillResolution.shouldSearchExternalSkills,
+              }
+            );
+          } finally {
+            activeRuns = Math.max(0, activeRuns - 1);
+          }
           return respond(res, 200, {
             ok: true,
             mode: 'orchestrator',
             intent: intentResult.intent,
             intentReason: intentResult.reason,
+            skillResolution,
+            skillGateEvents,
             modelId,
             marketplaceSession: marketplaceSession?.skipped ? null : marketplaceSession,
             orchestratorResult: {
               runId: orchestratorResult.runId,
               taskId: orchestratorResult.taskId,
               intent: orchestratorResult.intent || intentResult.intent,
+              skillResolution,
+              skillGateEvents,
+              skippedDiscovery: orchestratorResult.skippedDiscovery,
               plan: orchestratorResult.plan,
               researchReport: orchestratorResult.researchReport,
               shortlist: orchestratorResult.shortlist,
@@ -774,18 +1132,30 @@ export function createUiServer(options = {}) {
             error: parsed.error.issues.map((i) => i.message).join('; '),
           });
         }
-        const result = await orchestrator.run(
-          {
-            objective: parsed.data.objective,
-            ponytailMode: parsed.data.ponytailMode,
-          },
-          {
-            discoverQuery: parsed.data.discoverQuery,
-          }
-        );
+        activeRuns += 1;
+        let result;
+        try {
+          result = await orchestrator.run(
+            {
+              objective: parsed.data.objective,
+              ponytailMode: parsed.data.ponytailMode,
+            },
+            {
+              discoverQuery: parsed.data.discoverQuery,
+              marketplaceManager,
+              pluginStore,
+              secretsVault,
+            }
+          );
+        } finally {
+          activeRuns = Math.max(0, activeRuns - 1);
+        }
         return respond(res, 200, {
           runId: result.runId,
           taskId: result.taskId,
+          skillResolution: result.skillResolution,
+          skillGateEvents: result.skillGateEvents,
+          skippedDiscovery: result.skippedDiscovery,
           plan: result.plan,
           researchReport: result.researchReport,
           shortlist: result.shortlist,
@@ -884,7 +1254,7 @@ export function createUiServer(options = {}) {
       if (req.method === 'GET' && pathname === '/api/discover') {
         const q = (reqUrl.searchParams.get('q') || '').trim();
         if (!q) return respond(res, 400, { error: 'Query parameter "q" is required' });
-        return respond(res, 200, await orchestrator.discover(q, q, { limit: 5 }));
+        return respond(res, 200, await orchestrator.discover(q, q, { limit: 5, explicitUserSearch: true }));
       }
 
       if (req.method === 'GET' && pathname === '/api/vault') {
@@ -909,6 +1279,129 @@ export function createUiServer(options = {}) {
         const note = await orchestrator.memory.readNote(safeRel);
         if (!note) return respond(res, 404, { error: `Note not found: ${safeRel}` });
         return respond(res, 200, note);
+      }
+
+      // --- Hierarchical Multi-Agent Runs & Live SSE Stream ---
+      if (req.method === 'GET' && pathname === '/api/runs/live') {
+        return respond(res, 200, { runs: orchestrator.listHierarchicalRuns() });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/runs/hierarchical') {
+        const body = await readJsonBody(req);
+        const objective = String(body?.objective || '').trim();
+        if (!objective) {
+          return respond(res, 400, { error: 'objective is required' });
+        }
+        const runId = body?.runId || undefined;
+        const execOpts = {
+          runId,
+          tier: body?.tier || undefined,
+          maxConcurrency: body?.maxConcurrency ? Number(body.maxConcurrency) : undefined,
+          tasks: Array.isArray(body?.tasks) ? body.tasks : undefined,
+          requireAudit: body?.requireAudit,
+        };
+
+        if (body?.async === true) {
+          const generatedId = runId || `hier-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          activeRuns += 1;
+          orchestrator
+            .executeHierarchical(objective, { ...execOpts, runId: generatedId })
+            .catch(() => {})
+            .finally(() => {
+              activeRuns = Math.max(0, activeRuns - 1);
+            });
+          // Allow synchronous setup of run state inside execute() so snapshot exists immediately
+          await Promise.resolve();
+          return respond(res, 202, {
+            ok: true,
+            runId: generatedId,
+            status: 'running',
+            streamUrl: `/api/runs/${encodeURIComponent(generatedId)}/stream`,
+          });
+        }
+
+        activeRuns += 1;
+        try {
+          const snapshot = await orchestrator.executeHierarchical(objective, execOpts);
+          return respond(res, 200, snapshot);
+        } catch (err) {
+          return respond(res, 400, { error: err?.message || 'Hierarchical run failed', code: err?.code });
+        } finally {
+          activeRuns = Math.max(0, activeRuns - 1);
+        }
+      }
+
+      const runCancelMatch = pathname.match(/^\/api\/runs\/([^/]+)\/cancel$/);
+      if (req.method === 'POST' && runCancelMatch) {
+        const runId = decodeURIComponent(runCancelMatch[1]);
+        const body = await readJsonBody(req).catch(() => ({}));
+        const resCancel = orchestrator.cancelRun(runId, body?.reason || 'Cancelled via UI');
+        return respond(res, resCancel.ok ? 200 : 404, resCancel);
+      }
+
+      const runStreamMatch = pathname.match(/^\/api\/runs\/([^/]+)\/stream$/);
+      if (req.method === 'GET' && runStreamMatch) {
+        const runId = decodeURIComponent(runStreamMatch[1]);
+        const snapshot = orchestrator.getRunSnapshot(runId);
+        if (!snapshot) {
+          return respond(res, 404, { error: `Run "${runId}" not found.` });
+        }
+
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+
+        const sendFrame = (eventName, data) => {
+          const safe = secretsVault.redactVaultSecrets(redactSecrets(data));
+          res.write(`event: ${eventName}\ndata: ${JSON.stringify(safe)}\n\n`);
+        };
+
+        sendFrame('snapshot', snapshot);
+
+        const isTerminal =
+          snapshot.status === 'completed' ||
+          snapshot.status === 'failed' ||
+          snapshot.status === 'cancelled';
+        if (isTerminal) {
+          res.end();
+          return;
+        }
+
+        const engine = orchestrator.hierarchicalEngine;
+        const onRunEvent = (frame) => {
+          if (frame.runId !== runId) return;
+          sendFrame(frame.event, frame);
+          if (
+            frame.event === 'run:completed' ||
+            frame.event === 'run:failed' ||
+            frame.event === 'run:cancelled'
+          ) {
+            const finalSnap = orchestrator.getRunSnapshot(runId);
+            if (finalSnap) sendFrame('snapshot', finalSnap);
+            cleanup();
+            res.end();
+          }
+        };
+
+        const cleanup = () => {
+          engine.removeListener('run_event', onRunEvent);
+        };
+        engine.on('run_event', onRunEvent);
+        req.on('close', cleanup);
+        return;
+      }
+
+      const runGetMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
+      if (req.method === 'GET' && runGetMatch) {
+        const runId = decodeURIComponent(runGetMatch[1]);
+        const snapshot = orchestrator.getRunSnapshot(runId);
+        if (!snapshot) {
+          return respond(res, 404, { error: `Run "${runId}" not found.` });
+        }
+        return respond(res, 200, snapshot);
       }
 
       if (req.method === 'GET' && pathname === '/api/audit') {

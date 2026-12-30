@@ -7,29 +7,34 @@ export function renderHtmlApp() {
   <title>EvoHarness</title>
   <style>
     :root {
-      --bg: #F8FAFC;
+      --bg: #FFFFFF;
+      --sidebar-bg: #F8FAFC;
       --surface: #FFFFFF;
       --surface-hover: #F8FAFC;
       --elevated: #F1F5F9;
       --border: #E2E8F0;
       --border-strong: #CBD5E1;
-      --border-subtle: #EDF2F7;
+      --border-subtle: #F1F5F9;
       --text: #0F172A;
       --text-secondary: #334155;
-      --muted: #475569;
+      --muted: #64748B;
       --subtle: #64748B;
       --primary: #2563EB;
       --primary-hover: #1D4ED8;
       --primary-active: #1E40AF;
       --primary-bg: #EFF6FF;
       --primary-border: #BFDBFE;
-      --primary-fg: #1D4ED8;
-      --secondary: #0F766E;
-      --secondary-bg: #F0FDFA;
-      --secondary-fg: #0F766E;
-      --success: #059669;
+      --primary-fg: #2563EB;
+      --cyan: #0891B2;
+      --cyan-bg: #ECFEFF;
+      --indigo: #4F46E5;
+      --indigo-bg: #EEF2FF;
+      --secondary: #0891B2;
+      --secondary-bg: #ECFEFF;
+      --secondary-fg: #0E7490;
+      --success: #10B981;
       --success-bg: #ECFDF5;
-      --success-fg: #047857;
+      --success-fg: #059669;
       --warning: #D97706;
       --warning-bg: #FFFBEB;
       --warning-fg: #B45309;
@@ -37,20 +42,20 @@ export function renderHtmlApp() {
       --error-bg: #FEF2F2;
       --error-hover: #FEE2E2;
       --error-border: #FECACA;
-      --error-fg: #B91C1C;
+      --error-fg: #DC2626;
       --radius-xs: 5px;
       --radius-sm: 7px;
       --radius-md: 9px;
       --radius-lg: 12px;
       --radius-pill: 9999px;
-      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
-      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
-      --shadow-primary: 0 1px 2px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      --ring: 0 0 0 3px rgba(37, 99, 235, 0.16);
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-primary: 0 1px 2px rgba(37, 99, 235, 0.16);
+      --ring: 0 0 0 3px rgba(37, 99, 235, 0.14);
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
-      --font-display: 'Inter', 'Mulish', system-ui, -apple-system, sans-serif;
-      --font-body: 'Inter', 'Instrument Sans', system-ui, -apple-system, sans-serif;
-      --font-mono: 'JetBrains Mono', 'Spline Sans Mono', ui-monospace, 'Cascadia Code', monospace;
+      --font-display: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -78,9 +83,9 @@ export function renderHtmlApp() {
 
     /* Sidebar */
     .sidebar {
-      width: 248px;
+      width: 240px;
       flex-shrink: 0;
-      background: var(--surface);
+      background: var(--sidebar-bg);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
@@ -209,23 +214,18 @@ export function renderHtmlApp() {
       gap: 8px;
     }
     .brand-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: var(--radius-sm);
-      background: var(--primary);
-      color: #FFFFFF;
+    .brand-logo-wrap {
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      box-shadow: var(--shadow-primary);
+      line-height: 0;
     }
     .brand-text {
       font-family: var(--font-display);
       font-weight: 700;
-      font-size: 14.5px;
-      letter-spacing: -0.02em;
+      font-size: 19px;
+      letter-spacing: -0.03em;
       color: var(--text);
       white-space: nowrap;
       overflow: hidden;
@@ -1149,12 +1149,292 @@ export function renderHtmlApp() {
       .sidebar, .brand-mark, .icon-btn, .nav-item .nav-icon, .chip, button.primary, button.ghost, button.danger, .mkt-card, .mkt-icon, .usage-mini-fill, .progress > div { transition: none; }
     }
 
+    /* Pure-white light-mode dashboard grid */
+    .dash-wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .dash-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .dash-header h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; color: var(--text); }
+    .dash-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+    .dash-3col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .dash-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+    .dash-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .dash-card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14.5px;
+      font-weight: 650;
+      color: #0F172A;
+      letter-spacing: -0.01em;
+    }
+    .dash-card-title .lucide-icon { color: #0891B2; }
+    .dash-link-btn {
+      background: transparent;
+      border: none;
+      color: #2563EB;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .dash-link-btn:hover { background: #EFF6FF; }
+    .kpi-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .kpi-top { display: flex; align-items: center; gap: 12px; }
+    .kpi-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 9999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .kpi-badge.cyan { background: #ECFEFF; color: #0891B2; }
+    .kpi-badge.emerald { background: #ECFDF5; color: #059669; }
+    .kpi-badge.red { background: #FEF2F2; color: #DC2626; }
+    .kpi-badge.blue { background: #EFF6FF; color: #2563EB; }
+    .kpi-badge.indigo { background: #EEF2FF; color: #4F46E5; }
+    .kpi-val {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.1;
+      color: #0F172A;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .kpi-label { font-size: 12.5px; color: #64748B; font-weight: 500; margin-top: 2px; }
+    .kpi-spark { width: 100%; height: 28px; display: block; }
+    .usage-split { display: flex; align-items: center; gap: 16px; }
+    .usage-ring-wrap { position: relative; width: 88px; height: 88px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+    .usage-ring-label { position: absolute; text-align: center; font-variant-numeric: tabular-nums; }
+    .usage-ring-pct { font-size: 17px; font-weight: 700; color: #0F172A; line-height: 1.1; }
+    .usage-ring-sub { font-size: 10px; color: #64748B; font-weight: 500; }
+    .usage-metrics { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+    .usage-row-lbl { display: inline-flex; align-items: center; gap: 6px; color: #64748B; font-weight: 500; }
+    .usage-row-val { color: #0F172A; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .usage-chart { width: 100%; height: 76px; display: block; }
+    .agent-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .agent-tile {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 9px;
+      padding: 12px 6px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .agent-tile-num { font-size: 20px; font-weight: 700; color: #0F172A; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .agent-tile-lbl { font-size: 11px; color: #64748B; font-weight: 500; }
+    .dash-footer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #F1F5F9;
+      font-size: 12px;
+      color: #64748B;
+      flex-wrap: wrap;
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }
+    .status-dot.healthy, .status-dot.active, .status-dot.ready, .status-dot.connected { background: #10B981; }
+    .status-dot.running { background: #2563EB; }
+    .status-dot.degraded, .status-dot.warning, .status-dot.not_configured, .status-dot.idle { background: #D97706; }
+    .status-dot.error, .status-dot.failed { background: #DC2626; }
+    .health-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .health-tile {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 9px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .health-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: #64748B; font-weight: 500; }
+    .health-tile-val { font-size: 16px; font-weight: 700; color: #0F172A; font-variant-numeric: tabular-nums; }
+    .health-tile-sub { font-size: 11px; color: #64748B; }
+    .cap-intel-box {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 9px;
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+    .cap-intel-side { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .cap-intel-sep { border-left: 1px solid #E2E8F0; padding-left: 12px; }
+    .pipeline-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding-top: 4px; font-size: 12px; font-weight: 500; color: #334155; }
+    .pipeline-step { display: inline-flex; align-items: center; gap: 5px; }
+    .activity-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .activity-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #0F172A; }
+    .activity-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .activity-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .activity-time { font-size: 11.5px; color: #64748B; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    .resource-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; }
+    .resource-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: #0F172A; }
+    .resource-left { display: inline-flex; align-items: center; gap: 9px; font-weight: 500; }
+    .resource-right { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; }
+    .global-search-wrap { position: relative; flex: 1; max-width: 380px; min-width: 180px; }
+    .global-search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: #64748B;
+      transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background 140ms var(--ease);
+    }
+    .global-search-box:focus-within { background: #FFFFFF; border-color: #2563EB; box-shadow: var(--ring); }
+    .global-search-box input {
+      border: none;
+      background: transparent;
+      box-shadow: none;
+      padding: 0;
+      width: 100%;
+      font-size: 13px;
+      color: #0F172A;
+    }
+    .global-search-box input:focus { outline: none; box-shadow: none; }
+    .search-kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: #64748B;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 4px;
+      padding: 1px 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .global-search-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+      padding: 8px;
+      z-index: 40;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .global-search-dropdown.open { display: block; }
+    .search-group-lbl { font-size: 11px; font-weight: 600; color: #64748B; padding: 6px 8px 3px; }
+    .search-res-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: #0F172A;
+      font-size: 12.5px;
+    }
+    .search-res-btn:hover { background: #EFF6FF; color: #2563EB; }
+    .notif-btn { position: relative; }
+    .notif-badge {
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 9999px;
+      background: #DC2626;
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .health-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: #334155; white-space: nowrap; }
+    /* Hierarchical Multi-Agent Live View */
+    .hier-status {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap;
+    }
+    .hier-status.idle { background: #F1F5F9; color: #475569; }
+    .hier-status.queued { background: #EEF2FF; color: #4F46E5; }
+    .hier-status.running { background: #EFF6FF; color: #2563EB; }
+    .hier-status.waiting { background: #FFFBEB; color: #B45309; }
+    .hier-status.completed { background: #ECFDF5; color: #059669; }
+    .hier-status.failed { background: #FEF2F2; color: #DC2626; }
+    .hier-status.cancelled { background: #F1F5F9; color: #64748B; }
+    .hier-status.skipped { background: #F8FAFC; color: #64748B; border: 1px dashed #CBD5E1; }
+    .hier-tree-node { border: 1px solid #E2E8F0; border-radius: 8px; padding: 8px 10px; background: #FFFFFF; margin-top: 6px; }
+    .hier-tree-children { margin-left: 20px; border-left: 2px solid #E2E8F0; padding-left: 12px; }
+    .hier-wave-box { border: 1px solid #E2E8F0; border-radius: 9px; padding: 10px 12px; background: #F8FAFC; margin-top: 8px; }
+    .hier-wave-tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 6px; }
+    .hier-task-card { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 7px; padding: 8px 10px; font-size: 12px; }
+    .hier-msg-feed { list-style: none; padding: 0; margin: 0; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .hier-msg-item { border: 1px solid #E2E8F0; border-radius: 7px; padding: 7px 10px; font-size: 12px; background: #FFFFFF; }
+    .hier-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 960px) { .hier-grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 1160px) {
+      .dash-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .dash-3col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 820px) {
       .app { flex-direction: column; }
-      .sidebar { width: 100%; height: auto; }
-      .nav-wrap { flex-direction: row; overflow-x: auto; }
-      .nav-divider, .sidebar-footer { display: none; }
+      .sidebar { width: 100%; max-width: 100%; height: auto; border-right: none; border-bottom: 1px solid #E2E8F0; transition: none; }
+      .nav-wrap { flex-direction: row; overflow-x: auto; padding: 8px 10px; gap: 4px; }
+      .nav-item { width: auto; white-space: nowrap; flex-shrink: 0; }
+      .nav-item::before { display: none; }
+      .nav-divider, .sidebar-footer, .history-section { display: none; }
+      .topbar { height: auto; min-height: 56px; padding: 10px 16px; flex-wrap: wrap; gap: 8px; }
       .inspector-grid { grid-template-columns: 1fr; }
+      .dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dash-3col { grid-template-columns: 1fr; }
+      .cap-intel-box { grid-template-columns: 1fr; }
+      .cap-intel-sep { border-left: none; border-top: 1px solid #E2E8F0; padding-left: 0; padding-top: 10px; }
+      .global-search-wrap { max-width: 100%; }
     }
   </style>
 </head>
@@ -1164,21 +1444,43 @@ export function renderHtmlApp() {
       <div class="sidebar-top">
         <div class="brand">
           <div class="brand-left">
-            <div class="brand-mark" id="brand-icon-slot"></div>
+            <div class="brand-logo-wrap" id="brand-icon-slot" aria-hidden="true">
+              <svg width="44" height="28" viewBox="0 0 64 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="evo-logo-grad" x1="4" y1="20" x2="60" y2="20" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#06B6D4" />
+                    <stop offset="100%" stop-color="#2563EB" />
+                  </linearGradient>
+                </defs>
+                <!-- Antenna -->
+                <line x1="32" y1="2.5" x2="32" y2="6.5" stroke="url(#evo-logo-grad)" stroke-width="2" stroke-linecap="round" />
+                <circle cx="32" cy="2.2" r="2" fill="url(#evo-logo-grad)" />
+                <!-- Side ear nubs -->
+                <rect x="20" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad)" />
+                <rect x="41" y="9.5" width="3" height="5" rx="1.5" fill="url(#evo-logo-grad)" />
+                <!-- Rounded-pill robot head centered above loop crossover -->
+                <rect x="23" y="6.5" width="18" height="11" rx="5.5" fill="url(#evo-logo-grad)" />
+                <rect x="26" y="9.2" width="12" height="5.6" rx="2.8" fill="#0F172A" />
+                <circle cx="29.4" cy="12" r="1.35" fill="#FFFFFF" />
+                <circle cx="34.6" cy="12" r="1.35" fill="#FFFFFF" />
+                <!-- Symmetric horizontal infinity ribbon -->
+                <path d="M32 25.5 C26.5 18.5, 16.5 17.5, 11.5 21.5 C6.5 25.5, 7 32.5, 13.5 34.5 C20 36.5, 27.5 31.5, 32 25.5 C36.5 19.5, 44 14.5, 50.5 16.5 C57 18.5, 57.5 25.5, 52.5 29.5 C47.5 33.5, 37.5 32.5, 32 25.5 Z" stroke="url(#evo-logo-grad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              </svg>
+            </div>
             <span class="brand-text">EvoHarness</span>
           </div>
           <button class="icon-btn" id="sidebar-collapse-btn" data-tooltip="Toggle sidebar" data-tooltip-pos="bottom" aria-label="Toggle sidebar"></button>
         </div>
         <nav class="nav-wrap" id="nav-tabs">
-          <button class="nav-item active" data-view="chat"><span class="nav-icon" data-icon="chat"></span><span class="nav-label">Chat</span></button>
+          <button class="nav-item active" data-view="dashboard"><span class="nav-icon" data-icon="home"></span><span class="nav-label">Dashboard</span></button>
+          <button class="nav-item" data-view="chat"><span class="nav-icon" data-icon="chat"></span><span class="nav-label">Chat</span></button>
+          <button class="nav-item" data-view="agents"><span class="nav-icon" data-icon="bot"></span><span class="nav-label">Agents</span></button>
+          <button class="nav-item" data-view="skills"><span class="nav-icon" data-icon="blocks"></span><span class="nav-label">Skills</span></button>
           <button class="nav-item" data-view="marketplace"><span class="nav-icon" data-icon="store"></span><span class="nav-label">Marketplace</span></button>
-          <button class="nav-item" data-view="models"><span class="nav-icon" data-icon="cpu"></span><span class="nav-label">Models &amp; Usage</span></button>
-          <div class="nav-divider"></div>
-          <button class="nav-item" data-view="installed"><span class="nav-icon" data-icon="box"></span><span class="nav-label">Installed</span></button>
-          <button class="nav-item" data-view="skills"><span class="nav-icon" data-icon="sparkles"></span><span class="nav-label">Skills</span></button>
           <button class="nav-item" data-view="vault"><span class="nav-icon" data-icon="book"></span><span class="nav-label">Memory / Vault</span></button>
-          <button class="nav-item" data-view="audit"><span class="nav-icon" data-icon="shield"></span><span class="nav-label">Audit Logs</span></button>
+          <button class="nav-item" data-view="audit"><span class="nav-icon" data-icon="fileText"></span><span class="nav-label">Audit Logs</span></button>
           <div class="nav-divider"></div>
+          <button class="nav-item" data-view="settings"><span class="nav-icon" data-icon="settings"></span><span class="nav-label">Settings</span></button>
           <button class="nav-item" data-view="status"><span class="nav-icon" data-icon="activity"></span><span class="nav-label">System Status</span></button>
         </nav>
         <div class="nav-divider"></div>
@@ -1190,31 +1492,211 @@ export function renderHtmlApp() {
           <div class="history-list" id="chat-history-list"></div>
         </div>
       </div>
-      <div class="sidebar-footer">
-        <div id="side-model-name" style="color:var(--text);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">EvoHarness Local</div>
-        <div class="num" id="side-usage-label">0 / 500 reqs</div>
-        <div class="usage-mini-bar"><div class="usage-mini-fill" id="side-usage-fill"></div></div>
-      </div>
     </aside>
 
     <main class="main">
       <header class="topbar">
-        <div class="row">
-          <span class="topbar-title" id="topbar-title">Chat</span>
-          <span id="hdr-ponytail" class="badge accent">full</span>
-          <span id="topbar-cap-count" class="badge num">0 operational</span>
+        <div class="row" style="flex:1;min-width:0;gap:14px;">
+          <span class="topbar-title" id="topbar-title" style="white-space:nowrap;">Dashboard</span>
+          <div class="global-search-wrap" id="global-search-wrap">
+            <div class="global-search-box">
+              <span class="nav-icon" data-icon="search"></span>
+              <input id="global-search-input" type="text" placeholder="Search agents, tasks, or skills..." autocomplete="off" aria-label="Search agents, tasks, or skills" />
+              <span class="search-kbd">Ctrl + K</span>
+            </div>
+            <div class="global-search-dropdown" id="global-search-dropdown"></div>
+          </div>
         </div>
-        <div class="row">
+        <div class="row" style="gap:10px;">
+          <span class="health-pill" id="topbar-health-pill"><span class="status-dot healthy" id="topbar-health-dot"></span><span id="topbar-health-text">Healthy</span></span>
+          <button class="icon-btn notif-btn" id="topbar-notif-btn" data-tooltip="Pending alerts &amp; audit events" data-tooltip-pos="bottom" aria-label="Notifications">
+            <span class="nav-icon" data-icon="bell"></span>
+            <span class="notif-badge" id="topbar-notif-badge" style="display:none;">0</span>
+          </button>
           <button class="secondary" id="open-keys-btn" data-tooltip="Manage API &amp; LLM provider keys" data-tooltip-pos="bottom">
             <span class="nav-icon" data-icon="key"></span>
             <span>API &amp; LLM Keys</span>
             <span id="keys-badge" class="count-inline num">0</span>
           </button>
+          <span id="hdr-ponytail" class="badge accent" style="display:none;">full</span>
+          <span id="topbar-cap-count" class="badge num" style="display:none;">0 operational</span>
         </div>
       </header>
 
+      <!-- DASHBOARD VIEW (3-Row Live Operational Grid) -->
+      <section id="view-dashboard" class="view active">
+        <div class="container">
+          <div class="dash-wrap">
+            <div class="dash-header">
+              <h1>Dashboard</h1>
+              <button class="ghost" data-tone="sky" id="refresh-dashboard-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+            </div>
+
+            <!-- Row 1: 5 Task KPI Cards -->
+            <div class="dash-kpi-grid" id="dash-kpi-grid"></div>
+
+            <!-- Row 2: 3-Column Operational Grid -->
+            <div class="dash-3col">
+              <div class="dash-card" id="dash-usage-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="barChart2"></span><span>Usage &amp; Resources</span></span>
+                  <button class="dash-link-btn" data-goto="models">View Details →</button>
+                </div>
+                <div id="dash-usage-body"></div>
+              </div>
+
+              <div class="dash-card" id="dash-agents-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="bot"></span><span>Agent Management</span></span>
+                  <button class="dash-link-btn" data-goto="agents">View All →</button>
+                </div>
+                <div id="dash-agents-body"></div>
+              </div>
+
+              <div class="dash-card" id="dash-health-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="heartPulse"></span><span>System Health</span></span>
+                  <span class="badge ok" id="dash-health-badge">Healthy</span>
+                </div>
+                <div id="dash-health-body"></div>
+              </div>
+            </div>
+
+            <!-- Row 3: 3-Column Intelligence & Activity Grid -->
+            <div class="dash-3col">
+              <div class="dash-card" id="dash-cap-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="wand2"></span><span>Capability Intelligence</span></span>
+                  <button class="dash-link-btn" data-goto="skills">View Insights →</button>
+                </div>
+                <div id="dash-cap-body"></div>
+              </div>
+
+              <div class="dash-card" id="dash-activity-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="history"></span><span>Recent Activity</span></span>
+                  <button class="dash-link-btn" data-goto="audit">View All →</button>
+                </div>
+                <div id="dash-activity-body"></div>
+              </div>
+
+              <div class="dash-card" id="dash-resources-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="link2"></span><span>Connected Resources</span></span>
+                  <button class="dash-link-btn" data-goto="settings">View All →</button>
+                </div>
+                <div id="dash-resources-body"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AGENTS VIEW (Live Hierarchical Multi-Agent Console + Registry) -->
+      <section id="view-agents" class="view">
+        <div class="container">
+          <div class="dash-wrap">
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title"><span class="nav-icon" data-icon="bot"></span><span>Hierarchical Multi-Agent Run</span></span>
+                <span class="hier-status idle" id="hier-stream-badge">idle</span>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <input id="hier-obj-input" type="text" placeholder="Enter complex objective to run across Level 1 -> Level 2 -> Level 3 agents..." style="flex:1;min-width:260px;" />
+                <select id="hier-tier-select" aria-label="Complexity tier">
+                  <option value="">Auto Tier</option>
+                  <option value="tier_1_simple">Tier 1 (Simple)</option>
+                  <option value="tier_2_moderate">Tier 2 (Parallel Workers)</option>
+                  <option value="tier_3_complex">Tier 3 (Supervisors + Workers)</option>
+                </select>
+                <button class="primary" id="hier-run-btn"><span class="nav-icon" data-icon="play"></span><span>Run Hierarchy</span></button>
+                <button class="danger" id="hier-cancel-btn" disabled><span class="nav-icon" data-icon="x"></span><span>Cancel Run</span></button>
+              </div>
+              <div class="muted num" id="hier-run-meta">No active hierarchical run.</div>
+            </div>
+
+            <div class="hier-grid-2">
+              <div class="dash-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="gitBranch"></span><span>Hierarchy Tree</span></span>
+                  <span class="muted num" id="hier-agent-count">0 agents</span>
+                </div>
+                <div id="hier-tree-panel"><div class="muted">Run a task to inspect live Master → Supervisor → Worker delegation.</div></div>
+              </div>
+
+              <div class="dash-card">
+                <div class="dash-card-head">
+                  <span class="dash-card-title"><span class="nav-icon" data-icon="shield"></span><span>Audit &amp; Verification</span></span>
+                  <span class="hier-status idle" id="hier-audit-badge">pending</span>
+                </div>
+                <div id="hier-audit-panel"><div class="muted">Auditor verdict will appear after aggregation.</div></div>
+              </div>
+            </div>
+
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title"><span class="nav-icon" data-icon="activity"></span><span>DAG &amp; Execution Waves</span></span>
+                <span class="muted num" id="hier-wave-summary">0 tasks</span>
+              </div>
+              <div id="hier-waves-panel"><div class="muted">No DAG waves executed yet.</div></div>
+            </div>
+
+            <div class="dash-card">
+              <div class="dash-card-head">
+                <span class="dash-card-title"><span class="nav-icon" data-icon="chat"></span><span>Agent Communication Feed</span></span>
+                <select id="hier-msg-filter" aria-label="Filter message type">
+                  <option value="">All types</option>
+                  <option value="task_assign">task_assign</option>
+                  <option value="finding">finding</option>
+                  <option value="task_result">task_result</option>
+                  <option value="assist_request">assist_request</option>
+                  <option value="error_report">error_report</option>
+                  <option value="audit_verdict">audit_verdict</option>
+                </select>
+              </div>
+              <ul class="hier-msg-feed" id="hier-msg-feed"><li class="muted">No agent messages yet.</li></ul>
+            </div>
+
+            <div class="card">
+              <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+                <h2 style="margin:0;">Registered Agents</h2>
+                <button class="ghost" data-tone="sky" id="refresh-agents-btn"><span class="nav-icon" data-icon="refresh"></span><span>Refresh</span></button>
+              </div>
+              <ul class="list" id="agents-registry-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section id="view-settings" class="view">
+        <div class="container">
+          <div class="grid">
+            <div class="card">
+              <h2>API &amp; LLM Keys</h2>
+              <p class="muted" id="settings-keys-summary">Loading vault summary…</p>
+              <button class="primary" id="settings-open-keys-btn"><span class="nav-icon" data-icon="key"></span><span>Open Encrypted Vault</span></button>
+            </div>
+            <div class="card">
+              <h2>Models &amp; Usage Limits</h2>
+              <p class="muted" id="settings-usage-summary">Loading usage…</p>
+              <button class="secondary" data-goto="models"><span class="nav-icon" data-icon="cpu"></span><span>Manage Models &amp; Limits</span></button>
+            </div>
+            <div class="card">
+              <h2>Installed Capabilities</h2>
+              <p class="muted" id="settings-caps-summary">Loading capabilities…</p>
+              <button class="secondary" data-goto="installed"><span class="nav-icon" data-icon="box"></span><span>Manage Installed</span></button>
+            </div>
+            <div class="card">
+              <h2>Runtime Policy</h2>
+              <ul class="list" id="settings-runtime-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- CHAT VIEW -->
-      <section id="view-chat" class="view active">
+      <section id="view-chat" class="view">
         <div class="chat-section-bar">
           <button type="button" class="secondary" id="new-chat-btn" data-tooltip="Start a new conversation" data-tooltip-pos="bottom"><span class="nav-icon" data-icon="plus"></span><span>New Chat</span></button>
           <div class="chat-section-title" id="chat-section-title">New Conversation</div>
@@ -1523,6 +2005,33 @@ export function renderHtmlApp() {
       wind: ['M12.8 19.6A2 2 0 1 0 14 16H2', 'M17.5 8a2.5 2.5 0 1 1 2 4H2', 'M9.8 4.4A2 2 0 1 1 11 8H2'],
       code: ['m18 16 4-4-4-4', 'm6 8-4 4 4 4', 'm14.5 4-5 16'],
       sparkles: ['M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z', 'M20 3v4', 'M22 5h-4'],
+      home: ['M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8', 'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+      bot: ['M12 8V4H8', 'M4 8h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z', 'M2 14h2', 'M20 14h2', 'M15 13v2', 'M9 13v2'],
+      blocks: ['M14 2h7v7h-7z', 'M3 14h7v7H3z', 'M14 14h7v7h-7z', 'M3 5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+      fileText: ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8'],
+      settings: ['M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+      bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
+      checkCircle: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'm9 12 2 2 4-4'],
+      alertCircle: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 8v4', 'M12 16h.01'],
+      playCircle: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'm10 8 6 4-6 4V8z'],
+      clock: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+      barChart2: ['M18 20V10', 'M12 20V4', 'M6 20v-6'],
+      circleDot: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z'],
+      pause: ['M14 4h4v16h-4z', 'M6 4h4v16H6z'],
+      alertTriangle: ['m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4', 'M12 17h.01'],
+      zap: ['M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z'],
+      heartPulse: ['M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z', 'M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27'],
+      wand2: ['m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72', 'm14 7 3 3', 'M5 6v4', 'M19 14v4', 'M10 2v2', 'M7 8H3', 'M21 16h-4', 'M11 3H9'],
+      puzzle: ['M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z'],
+      arrowRight: ['M5 12h14', 'm12 5 7 7-7 7'],
+      circle: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z'],
+      history: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
+      gitBranch: ['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M18 9a9 9 0 0 1-9 9'],
+      info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 16v-4', 'M12 8h.01'],
+      link2: ['M9 17H7A5 5 0 0 1 7 7h2', 'M15 7h2a5 5 0 1 1 0 10h-2', 'M8 12h8'],
+      server: ['M2 2h20v8H2z', 'M2 14h20v8H2z', 'M6 6h.01', 'M6 18h.01'],
+      flame: ['M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z'],
+      circleSlash: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'm4.93 4.93 14.14 14.14'],
     };
 
     const KNOWN_ICON_MAP = {
@@ -1651,10 +2160,9 @@ export function renderHtmlApp() {
       return setBtnContent(b, iconName, text, size);
     }
 
-    document.getElementById('brand-icon-slot').appendChild(createSvgIcon('brand', 16));
     document.getElementById('sidebar-collapse-btn').appendChild(createSvgIcon('sidebar', 16));
     document.querySelectorAll('[data-icon]').forEach((slot) => {
-      slot.appendChild(createSvgIcon(slot.dataset.icon, 15));
+      slot.appendChild(createSvgIcon(slot.dataset.icon, 16));
     });
 
     const el = (tag, cls, text) => {
@@ -1860,15 +2368,38 @@ export function renderHtmlApp() {
     }
 
     const VIEW_TITLES = {
+      dashboard: 'Dashboard',
       chat: 'Chat',
+      agents: 'Agents',
+      skills: 'Skills',
       marketplace: 'Marketplace',
       models: 'Models & Usage',
       installed: 'Installed',
-      skills: 'Skills',
       vault: 'Memory / Vault',
       audit: 'Audit Logs',
+      settings: 'Settings',
       status: 'System Status',
     };
+
+    function activateView(v) {
+      document.querySelectorAll('#nav-tabs button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.view === v);
+      });
+      document.querySelectorAll('.view').forEach((sec) => sec.classList.remove('active'));
+      const target = document.getElementById('view-' + v);
+      if (target) target.classList.add('active');
+      document.getElementById('topbar-title').textContent = VIEW_TITLES[v] || 'EvoHarness';
+      if (v === 'dashboard') loadDashboard();
+      if (v === 'agents') loadAgentsView();
+      if (v === 'settings') loadSettingsView();
+      if (v === 'marketplace') refreshMarketplaceView();
+      if (v === 'installed') loadInstalledView();
+      if (v === 'skills') loadSkillsView();
+      if (v === 'models') { loadModels(false); loadUsage(); }
+      if (v === 'vault') loadVault();
+      if (v === 'audit') loadAuditView();
+      if (v === 'status') loadStatus();
+    }
 
     document.getElementById('sidebar-collapse-btn').addEventListener('click', () => {
       document.getElementById('sidebar').classList.toggle('collapsed');
@@ -1877,20 +2408,18 @@ export function renderHtmlApp() {
     document.getElementById('nav-tabs').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-view]');
       if (!btn) return;
-      document.querySelectorAll('#nav-tabs button').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-      btn.classList.add('active');
-      const v = btn.dataset.view;
-      document.getElementById('view-' + v).classList.add('active');
-      document.getElementById('topbar-title').textContent = VIEW_TITLES[v] || 'EvoHarness';
-      if (v === 'marketplace') refreshMarketplaceView();
-      if (v === 'installed') loadInstalledView();
-      if (v === 'skills') loadSkillsView();
-      if (v === 'models') { loadModels(false); loadUsage(); }
-      if (v === 'vault') loadVault();
-      if (v === 'audit') loadAuditView();
-      if (v === 'status') loadStatus();
+      activateView(btn.dataset.view);
     });
+
+    document.addEventListener('click', (e) => {
+      const gotoBtn = e.target.closest('[data-goto]');
+      if (gotoBtn) activateView(gotoBtn.dataset.goto);
+    });
+
+    document.getElementById('topbar-notif-btn').addEventListener('click', () => activateView('audit'));
+    document.getElementById('settings-open-keys-btn').addEventListener('click', () => openKeysModal());
+    document.getElementById('refresh-dashboard-btn').addEventListener('click', loadDashboard);
+    document.getElementById('refresh-agents-btn').addEventListener('click', loadAgentsView);
 
     document.getElementById('new-chat-btn').addEventListener('click', () => {
       resetChatView();
@@ -2090,7 +2619,8 @@ export function renderHtmlApp() {
       }
       state.selectedModelId = e.target.value;
       const found = state.models.find((m) => m.id === state.selectedModelId);
-      document.getElementById('side-model-name').textContent = found ? found.name : state.selectedModelId;
+      const sideModel = document.getElementById('side-model-name');
+      if (sideModel) sideModel.textContent = found ? found.name : state.selectedModelId;
     });
 
     const chatInput = document.getElementById('chat-input');
@@ -2464,6 +2994,49 @@ export function renderHtmlApp() {
       return panel;
     }
 
+    function renderSkillGatePanel(skillResolution) {
+      if (!skillResolution || !skillResolution.resolution) return null;
+      const resType = skillResolution.resolution;
+      const box = el('div', 'row');
+      box.style.marginTop = '6px';
+      box.style.flexWrap = 'wrap';
+      box.style.gap = '6px';
+
+      let badgeCls = 'accent';
+      let label = 'Skill gate: ' + resType;
+      if (resType === 'INBUILT_SUFFICIENT') {
+        badgeCls = 'ok';
+        label = 'Local skills sufficient — external search skipped';
+      } else if (resType === 'NATIVE_LLM_SUFFICIENT') {
+        badgeCls = 'ok';
+        label = 'Native LLM — external search skipped';
+      } else if (resType === 'CONFIG_REQUIRED') {
+        badgeCls = 'warn';
+        const keys = (skillResolution.missingConfigSkills || [])
+          .flatMap((s) => s.missingKeys || [])
+          .filter(Boolean);
+        label = 'Config required' + (keys.length ? ' (missing ' + keys.join(', ') + ')' : '') + ' — external search skipped';
+      } else if (resType === 'PARTIAL_GAP') {
+        const missing = (skillResolution.missingCapabilities || []).map((m) => m.requiredCapability).join(', ');
+        label = 'Partial gap — searching only: ' + (missing || 'missing capability');
+      } else if (resType === 'FULL_GAP') {
+        const missing = (skillResolution.missingCapabilities || []).map((m) => m.requiredCapability).join(', ');
+        label = 'Capability gap — searching: ' + (missing || 'missing capability');
+      } else if (resType === 'EXPLICIT_USER_SEARCH_REQUEST') {
+        label = 'Explicit search override — external discovery enabled';
+      }
+
+      const mainBadge = el('span', 'badge ' + badgeCls, label);
+      mainBadge.dataset.skillGate = resType;
+      box.appendChild(mainBadge);
+
+      for (const m of skillResolution.matchedLocalSkills || []) {
+        const pill = el('span', 'badge ' + (m.status === 'ready' ? '' : 'warn'), m.source + ': ' + m.skillId);
+        box.appendChild(pill);
+      }
+      return box;
+    }
+
     function renderOrchestratorResult(res, marketplaceSession) {
       const box = el('div', '');
       box.style.marginTop = '10px';
@@ -2477,6 +3050,9 @@ export function renderHtmlApp() {
         summary.appendChild(el('span', 'badge accent', 'Vault: ' + res.persistedNotes.taskNote.path));
       }
       box.appendChild(summary);
+
+      const gatePanel = renderSkillGatePanel(res.skillResolution);
+      if (gatePanel) box.appendChild(gatePanel);
 
       const gapPanel = renderCapabilityRecommendations(marketplaceSession);
       if (gapPanel) box.appendChild(gapPanel);
@@ -2546,15 +3122,31 @@ export function renderHtmlApp() {
         if (data.mode === 'chat_direct') {
           const replyText = data.reply || '';
           state.messages.push({ role: 'assistant', content: replyText });
-          let extra = null;
+          const extra = el('div', '');
+          const gatePanel = renderSkillGatePanel(data.skillResolution);
+          if (gatePanel) extra.appendChild(gatePanel);
           if (data.needsLlmKey) {
-            extra = el('div', 'row');
-            extra.style.marginTop = '8px';
+            const row = el('div', 'row');
+            row.style.marginTop = '8px';
             const kBtn = iconBtn('key', 'Configure API & LLM Keys', 'ghost');
             kBtn.addEventListener('click', () => openVaultModal('llm'));
-            extra.appendChild(kBtn);
+            row.appendChild(kBtn);
+            extra.appendChild(row);
           }
-          await revealAssistantMessage(pendingBubble, replyText, extra, reqSeq);
+          await revealAssistantMessage(pendingBubble, replyText, extra.childNodes.length ? extra : null, reqSeq);
+        } else if (data.mode === 'config_required') {
+          const replyText = data.reply || 'Existing skill requires configuration before running.';
+          state.messages.push({ role: 'assistant', content: replyText });
+          const wrap = el('div', '');
+          const gatePanel = renderSkillGatePanel(data.skillResolution);
+          if (gatePanel) wrap.appendChild(gatePanel);
+          const row = el('div', 'row');
+          row.style.marginTop = '8px';
+          const kBtn = iconBtn('key', 'Configure API & LLM Keys', 'ghost');
+          kBtn.addEventListener('click', () => openVaultModal('api'));
+          row.appendChild(kBtn);
+          wrap.appendChild(row);
+          await revealAssistantMessage(pendingBubble, replyText, wrap, reqSeq);
         } else if (data.mode === 'marketplace_discovery') {
           const replyText = data.reply || 'Marketplace check complete.';
           state.messages.push({ role: 'assistant', content: replyText });
@@ -2565,10 +3157,13 @@ export function renderHtmlApp() {
             b.style.marginTop = '6px';
             wrap.appendChild(b);
           }
+          const gatePanel = renderSkillGatePanel(data.skillResolution);
+          if (gatePanel) wrap.appendChild(gatePanel);
           if (panel) wrap.appendChild(panel);
           await revealAssistantMessage(pendingBubble, replyText, wrap, reqSeq);
         } else if (data.mode === 'orchestrator' && data.orchestratorResult) {
           const r = data.orchestratorResult;
+          if (!r.skillResolution && data.skillResolution) r.skillResolution = data.skillResolution;
           const replyText = r.researchReport?.summary || ('Completed ' + (r.taskId || r.runId));
           state.messages.push({ role: 'assistant', content: replyText });
           await revealAssistantMessage(pendingBubble, replyText, renderOrchestratorResult(r, data.marketplaceSession), reqSeq);
@@ -3049,8 +3644,10 @@ export function renderHtmlApp() {
       const u = await res.json();
       const reqPct = Math.min(100, Math.round(((u.today?.requests || 0) / Math.max(1, u.limits?.dailyRequests || 500)) * 100));
       const tokPct = Math.min(100, Math.round(((u.today?.totalTokens || 0) / Math.max(1, u.limits?.dailyTokens || 1000000)) * 100));
-      document.getElementById('side-usage-label').textContent = (u.today?.requests || 0) + ' / ' + (u.limits?.dailyRequests || 500) + ' reqs';
-      document.getElementById('side-usage-fill').style.width = reqPct + '%';
+      const sideUsageLbl = document.getElementById('side-usage-label');
+      const sideUsageFill = document.getElementById('side-usage-fill');
+      if (sideUsageLbl) sideUsageLbl.textContent = (u.today?.requests || 0) + ' / ' + (u.limits?.dailyRequests || 500) + ' reqs';
+      if (sideUsageFill) sideUsageFill.style.width = reqPct + '%';
       document.getElementById('usage-req-text').textContent = 'Requests: ' + (u.today?.requests || 0) + ' / ' + (u.limits?.dailyRequests || 500);
       document.getElementById('usage-req-bar').style.width = reqPct + '%';
       document.getElementById('usage-tok-text').textContent = 'Tokens: ' + (u.today?.totalTokens || 0) + ' / ' + (u.limits?.dailyTokens || 1000000);
@@ -3283,8 +3880,761 @@ export function renderHtmlApp() {
       }
     }
 
+    function createGitHubOctocatSvg(size = 16) {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', '#0F172A');
+      svg.setAttribute('aria-hidden', 'true');
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', 'M12 .5a11.5 11.5 0 0 0-3.635 22.41c.575.105.785-.25.785-.555 0-.275-.01-1-.015-1.96-3.195.695-3.87-1.54-3.87-1.54-.525-1.33-1.28-1.685-1.28-1.685-1.045-.715.08-.7.08-.7 1.155.08 1.765 1.185 1.765 1.185 1.025 1.76 2.69 1.25 3.345.955.105-.745.4-1.25.73-1.54-2.55-.29-5.23-1.275-5.23-5.675 0-1.255.45-2.28 1.185-3.085-.12-.29-.515-1.46.11-3.04 0 0 .965-.31 3.165 1.18a11.02 11.02 0 0 1 5.76 0c2.2-1.49 3.165-1.18 3.165-1.18.625 1.58.23 2.75.11 3.04.735.805 1.185 1.83 1.185 3.085 0 4.41-2.685 5.38-5.245 5.665.41.355.78 1.055.78 2.13 0 1.54-.015 2.78-.015 3.16 0 .305.21.665.79.55A11.5 11.5 0 0 0 12 .5z');
+      svg.appendChild(p);
+      return svg;
+    }
+
+    function formatShortAgo(iso) {
+      if (!iso) return '';
+      const sec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+      if (!Number.isFinite(sec)) return '';
+      if (sec < 60) return sec + 's ago';
+      const min = Math.floor(sec / 60);
+      if (min < 60) return min + 'm ago';
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return hr + 'h ago';
+      return Math.floor(hr / 24) + 'd ago';
+    }
+
+    function buildSparklineSvg(values, stroke) {
+      if (!Array.isArray(values) || values.length < 2) return null;
+      const w = 160;
+      const h = 28;
+      const max = Math.max(1, ...values);
+      const pts = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * w;
+        const y = h - 3 - ((v / max) * (h - 6));
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'kpi-spark');
+      svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      const line = document.createElementNS(SVG_NS, 'polyline');
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', stroke);
+      line.setAttribute('stroke-width', '2');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-linejoin', 'round');
+      line.setAttribute('points', pts);
+      svg.appendChild(line);
+      return svg;
+    }
+
+    function buildUsageRingSvg(pct, color = '#0891B2') {
+      const r = 36;
+      const c = 2 * Math.PI * r;
+      const clamped = Math.max(0, Math.min(100, pct));
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('width', '88');
+      svg.setAttribute('height', '88');
+      svg.setAttribute('viewBox', '0 0 88 88');
+      const bg = document.createElementNS(SVG_NS, 'circle');
+      bg.setAttribute('cx', '44');
+      bg.setAttribute('cy', '44');
+      bg.setAttribute('r', String(r));
+      bg.setAttribute('fill', 'none');
+      bg.setAttribute('stroke', '#E2E8F0');
+      bg.setAttribute('stroke-width', '7');
+      const fg = document.createElementNS(SVG_NS, 'circle');
+      fg.setAttribute('cx', '44');
+      fg.setAttribute('cy', '44');
+      fg.setAttribute('r', String(r));
+      fg.setAttribute('fill', 'none');
+      fg.setAttribute('stroke', color);
+      fg.setAttribute('stroke-width', '7');
+      fg.setAttribute('stroke-linecap', 'round');
+      fg.setAttribute('stroke-dasharray', String(c));
+      fg.setAttribute('stroke-dashoffset', String(c * (1 - clamped / 100)));
+      fg.setAttribute('transform', 'rotate(-90 44 44)');
+      svg.appendChild(bg);
+      svg.appendChild(fg);
+      return svg;
+    }
+
+    function buildUsageDateChart(byDate) {
+      if (!Array.isArray(byDate) || byDate.length === 0) return null;
+      const w = 260;
+      const h = 80;
+      const baseY = 60;
+      const maxReq = Math.max(1, ...byDate.map((d) => d.requests || 0));
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'usage-chart');
+      svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      const axis = document.createElementNS(SVG_NS, 'line');
+      axis.setAttribute('x1', '8');
+      axis.setAttribute('y1', String(baseY));
+      axis.setAttribute('x2', String(w - 8));
+      axis.setAttribute('y2', String(baseY));
+      axis.setAttribute('stroke', '#E2E8F0');
+      axis.setAttribute('stroke-width', '1');
+      svg.appendChild(axis);
+      const barW = Math.min(28, Math.max(10, (w - 24) / byDate.length - 8));
+      const gap = (w - barW * byDate.length) / (byDate.length + 1);
+      byDate.forEach((bucket, idx) => {
+        const count = bucket.requests || 0;
+        const bh = Math.max(4, (count / maxReq) * 40);
+        const x = gap + idx * (barW + gap);
+        const y = baseY - bh;
+        const rect = document.createElementNS(SVG_NS, 'rect');
+        rect.setAttribute('x', x.toFixed(1));
+        rect.setAttribute('y', y.toFixed(1));
+        rect.setAttribute('width', barW.toFixed(1));
+        rect.setAttribute('height', bh.toFixed(1));
+        rect.setAttribute('rx', '3');
+        rect.setAttribute('fill', '#2563EB');
+        svg.appendChild(rect);
+        const valLbl = document.createElementNS(SVG_NS, 'text');
+        valLbl.setAttribute('x', (x + barW / 2).toFixed(1));
+        valLbl.setAttribute('y', (y - 4).toFixed(1));
+        valLbl.setAttribute('text-anchor', 'middle');
+        valLbl.setAttribute('font-size', '9');
+        valLbl.setAttribute('font-weight', '600');
+        valLbl.setAttribute('fill', '#334155');
+        valLbl.textContent = String(count);
+        svg.appendChild(valLbl);
+        const lbl = document.createElementNS(SVG_NS, 'text');
+        lbl.setAttribute('x', (x + barW / 2).toFixed(1));
+        lbl.setAttribute('y', '74');
+        lbl.setAttribute('text-anchor', 'middle');
+        lbl.setAttribute('font-size', '9');
+        lbl.setAttribute('fill', '#64748B');
+        lbl.textContent = (bucket.date || '').slice(5);
+        svg.appendChild(lbl);
+      });
+      return svg;
+    }
+
+    function formatCompactNum(n) {
+      const v = Number(n) || 0;
+      if (v >= 1000000) return (v / 1000000).toFixed(1) + 'M';
+      if (v >= 1000) return (v / 1000).toFixed(1) + 'K';
+      return String(v);
+    }
+
+    let lastDashboardData = null;
+
+    async function loadDashboard() {
+      try {
+        const res = await fetch('/api/dashboard');
+        if (!res.ok) return;
+        const d = await res.json();
+        lastDashboardData = d;
+
+        // Topbar live health & notifications
+        const hDot = document.getElementById('topbar-health-dot');
+        const hText = document.getElementById('topbar-health-text');
+        const healthy = d.health?.overall === 'healthy';
+        hDot.className = 'status-dot ' + (healthy ? 'healthy' : 'degraded');
+        hText.textContent = healthy ? 'System Online' : 'Degraded';
+
+        const nBadge = document.getElementById('topbar-notif-badge');
+        const nCount = Number(d.notificationsCount) || 0;
+        nBadge.textContent = String(nCount);
+        nBadge.style.display = nCount > 0 ? 'inline-flex' : 'none';
+
+        // Row 1: 5 Task KPI cards
+        const kpiGrid = document.getElementById('dash-kpi-grid');
+        kpiGrid.replaceChildren();
+        const series = d.tasks?.series || [];
+        const kpis = [
+          { label: 'Total Tasks', value: d.tasks?.total ?? 0, icon: 'checkCircle', tone: 'cyan', stroke: '#0891B2', vals: series.map((s) => s.total) },
+          { label: 'Completed', value: d.tasks?.completed ?? 0, icon: 'checkCircle', tone: 'emerald', stroke: '#10B981', vals: series.map((s) => s.completed) },
+          { label: 'Failed', value: d.tasks?.failed ?? 0, icon: 'alertCircle', tone: 'red', stroke: '#DC2626', vals: series.map((s) => s.failed) },
+          { label: 'Running', value: d.tasks?.running ?? 0, icon: 'playCircle', tone: 'blue', stroke: '#2563EB', vals: [] },
+          { label: 'Pending', value: d.tasks?.pending ?? 0, icon: 'clock', tone: 'indigo', stroke: '#4F46E5', vals: [] },
+        ];
+        for (const k of kpis) {
+          const card = el('div', 'kpi-card');
+          const top = el('div', 'kpi-top');
+          const badge = el('div', 'kpi-badge ' + k.tone);
+          badge.appendChild(createSvgIcon(k.icon, 20));
+          top.appendChild(badge);
+          const meta = el('div', '');
+          meta.appendChild(el('div', 'kpi-val', String(k.value)));
+          meta.appendChild(el('div', 'kpi-label', k.label));
+          top.appendChild(meta);
+          card.appendChild(top);
+          const spark = buildSparklineSvg(k.vals, k.stroke);
+          if (spark) card.appendChild(spark);
+          kpiGrid.appendChild(card);
+        }
+
+        // Row 2A: Usage & Resources
+        const usageBody = document.getElementById('dash-usage-body');
+        usageBody.replaceChildren();
+        const u = d.usage || {};
+        const reqLimit = Math.max(1, u.limits?.dailyRequests || 500);
+        const reqToday = u.today?.requests || 0;
+        const pct = Math.min(100, Math.round((reqToday / reqLimit) * 100));
+        const split = el('div', 'usage-split');
+        const ringWrap = el('div', 'usage-ring-wrap');
+        ringWrap.appendChild(buildUsageRingSvg(pct, '#0891B2'));
+        const ringLbl = el('div', 'usage-ring-label');
+        ringLbl.appendChild(el('div', 'usage-ring-pct', pct + '%'));
+        ringLbl.appendChild(el('div', 'usage-ring-sub', 'Daily Limit'));
+        ringWrap.appendChild(ringLbl);
+        split.appendChild(ringWrap);
+
+        const metrics = el('div', 'usage-metrics');
+        const addUsageRow = (icon, lbl, val) => {
+          const r = el('div', 'usage-row');
+          const l = el('span', 'usage-row-lbl');
+          l.appendChild(createSvgIcon(icon, 14));
+          l.appendChild(el('span', '', lbl));
+          r.appendChild(l);
+          r.appendChild(el('span', 'usage-row-val', val));
+          metrics.appendChild(r);
+        };
+        addUsageRow('database', 'API Requests', formatCompactNum(u.total?.requests || 0));
+        addUsageRow('box', 'Tokens Consumed', formatCompactNum(u.total?.totalTokens || 0));
+        addUsageRow('alertCircle', 'Errors', String(u.total?.errors || 0));
+        split.appendChild(metrics);
+        usageBody.appendChild(split);
+
+        const chart = buildUsageDateChart(u.byDate || []);
+        if (chart) {
+          chart.style.marginTop = '10px';
+          usageBody.appendChild(chart);
+        } else {
+          const empty = el('div', 'muted');
+          empty.style.marginTop = '10px';
+          empty.style.fontWeight = '500';
+          empty.textContent = 'No model usage history yet.';
+          usageBody.appendChild(empty);
+        }
+
+        // Row 2B: Agent Management
+        const agentsBody = document.getElementById('dash-agents-body');
+        agentsBody.replaceChildren();
+        const ag = d.agents || { total: 0, active: 0, idle: 0, failed: 0, orchestratorStatus: 'ready', avgResponseMs: null };
+        const aGrid = el('div', 'agent-grid-4');
+        const aTiles = [
+          { icon: 'bot', color: '#2563EB', num: ag.total, lbl: 'Total' },
+          { icon: 'circleDot', color: '#10B981', num: ag.active, lbl: 'Active' },
+          { icon: 'pause', color: '#D97706', num: ag.idle, lbl: 'Idle' },
+          { icon: 'alertTriangle', color: '#DC2626', num: ag.failed, lbl: 'Failed' },
+        ];
+        for (const t of aTiles) {
+          const tile = el('div', 'agent-tile');
+          const ic = createSvgIcon(t.icon, 16);
+          ic.style.color = t.color;
+          tile.appendChild(ic);
+          tile.appendChild(el('div', 'agent-tile-num', String(t.num)));
+          tile.appendChild(el('div', 'agent-tile-lbl', t.lbl));
+          aGrid.appendChild(tile);
+        }
+        agentsBody.appendChild(aGrid);
+        const aFoot = el('div', 'dash-footer-bar');
+        aFoot.style.marginTop = '12px';
+        const orchLeft = el('span', 'row');
+        orchLeft.style.gap = '6px';
+        orchLeft.appendChild(el('span', 'status-dot ' + (ag.orchestratorStatus === 'running' ? 'running' : 'healthy')));
+        orchLeft.appendChild(el('span', '', 'Orchestrator: ' + (ag.orchestratorStatus === 'running' ? 'Running' : 'Ready')));
+        aFoot.appendChild(orchLeft);
+        const latRight = el('span', 'row');
+        latRight.style.gap = '4px';
+        const zIc = createSvgIcon('zap', 13);
+        zIc.style.color = '#0891B2';
+        latRight.appendChild(zIc);
+        latRight.appendChild(el('span', 'num', 'Avg Response: ' + (ag.avgResponseMs != null ? (ag.avgResponseMs >= 1000 ? (ag.avgResponseMs / 1000).toFixed(1) + 's' : ag.avgResponseMs + 'ms') : '—')));
+        aFoot.appendChild(latRight);
+        agentsBody.appendChild(aFoot);
+
+        // Row 2C: System Health (real ratios, zero fake percentages)
+        const hBadge = document.getElementById('dash-health-badge');
+        hBadge.textContent = healthy ? 'Healthy' : 'Degraded';
+        hBadge.className = 'badge ' + (healthy ? 'ok' : 'warn');
+        const hBody = document.getElementById('dash-health-body');
+        hBody.replaceChildren();
+        const h = d.health || {};
+        const hGrid = el('div', 'health-grid');
+        const addHealthTile = (title, obj, valText, subText) => {
+          const tile = el('div', 'health-tile');
+          const top = el('div', 'health-tile-top');
+          top.appendChild(el('span', '', title));
+          top.appendChild(el('span', 'status-dot ' + (obj?.status || 'healthy')));
+          tile.appendChild(top);
+          tile.appendChild(el('div', 'health-tile-val', valText));
+          tile.appendChild(el('div', 'health-tile-sub', subText));
+          hGrid.appendChild(tile);
+        };
+        addHealthTile('Services', h.services, (h.services?.ok ?? 0) + ' / ' + (h.services?.total ?? 0), 'enabled');
+        addHealthTile('Vault', h.vault, h.vault?.status === 'healthy' ? 'Ready' : 'Missing', (h.vault?.notesCount ?? 0) + ' notes');
+        addHealthTile('Models', h.models, (h.models?.ok ?? 0) + ' / ' + (h.models?.total ?? 0), 'ready');
+        addHealthTile('Tools / MCP', h.tools, (h.tools?.ok ?? 0) + ' / ' + (h.tools?.total ?? 0), h.tools?.mcpTotal > 0 ? (h.tools.mcpActive + ' MCP active') : 'inbuilt ready');
+        hBody.appendChild(hGrid);
+        const hFoot = el('div', 'dash-footer-bar');
+        hFoot.style.marginTop = '12px';
+        const hFootRow = el('span', 'row');
+        hFootRow.style.gap = '6px';
+        const hFootIc = createSvgIcon(healthy ? 'checkCircle' : 'alertTriangle', 15);
+        hFootIc.style.color = healthy ? '#10B981' : '#D97706';
+        hFootRow.appendChild(hFootIc);
+        hFootRow.appendChild(el('span', '', healthy ? 'All core checks passing' : 'Attention required'));
+        hFoot.appendChild(hFootRow);
+        hBody.appendChild(hFoot);
+
+        // Row 3A: Capability Intelligence
+        const capBody = document.getElementById('dash-cap-body');
+        capBody.replaceChildren();
+        const ci = d.capabilityIntel || { status: 'idle', feasibility: 'idle', missingCount: 0, pendingApprovalsCount: 0, pipeline: { analyze: 'idle', discover: 'idle', verify: 'idle' } };
+        const ciBox = el('div', 'cap-intel-box');
+        const ciLeft = el('div', 'cap-intel-side');
+        const cpuIc = createSvgIcon('cpu', 20);
+        cpuIc.style.color = '#0891B2';
+        ciLeft.appendChild(cpuIc);
+        const ciLeftMeta = el('div', '');
+        const feasText = ci.feasibility === 'capable' ? 'Capable' : ci.feasibility === 'config_required' ? 'Config Required' : ci.feasibility === 'gap_detected' ? 'Gap Detected' : 'Idle';
+        const feasColor = ci.feasibility === 'capable' ? '#059669' : ci.feasibility === 'config_required' ? '#D97706' : ci.feasibility === 'gap_detected' ? '#2563EB' : '#64748B';
+        const feasRow = el('div', '');
+        feasRow.style.fontSize = '13.5px';
+        feasRow.style.fontWeight = '700';
+        feasRow.style.color = feasColor;
+        feasRow.style.whiteSpace = 'nowrap';
+        feasRow.textContent = feasText;
+        ciLeftMeta.appendChild(el('div', 'muted', 'Feasibility'));
+        ciLeftMeta.appendChild(feasRow);
+        ciLeftMeta.appendChild(el('div', 'muted', ci.status === 'idle' ? 'No gate evaluation yet' : ci.status));
+        ciLeft.appendChild(ciLeftMeta);
+        ciBox.appendChild(ciLeft);
+
+        const ciRight = el('div', 'cap-intel-side cap-intel-sep');
+        const puzIc = createSvgIcon('puzzle', 18);
+        puzIc.style.color = '#2563EB';
+        ciRight.appendChild(puzIc);
+        const ciRightMeta = el('div', '');
+        ciRightMeta.appendChild(el('div', 'muted', 'Missing Capabilities'));
+        const mcVal = el('div', 'num', String(ci.missingCount ?? 0));
+        mcVal.style.fontSize = '16px';
+        mcVal.style.fontWeight = '700';
+        mcVal.style.color = '#0F172A';
+        ciRightMeta.appendChild(mcVal);
+        ciRight.appendChild(ciRightMeta);
+        ciBox.appendChild(ciRight);
+        capBody.appendChild(ciBox);
+
+        const pipe = el('div', 'pipeline-row');
+        pipe.style.marginTop = '10px';
+        const stepIcon = (st) => {
+          const name = st === 'completed' ? 'checkCircle' : st === 'failed' ? 'alertCircle' : st === 'skipped' ? 'circleSlash' : 'circle';
+          const ic = createSvgIcon(name, 14);
+          ic.style.color = st === 'completed' ? '#10B981' : st === 'failed' ? '#DC2626' : '#64748B';
+          return ic;
+        };
+        const mkStep = (lbl, st) => {
+          const s = el('span', 'pipeline-step');
+          s.appendChild(stepIcon(st));
+          s.appendChild(el('span', '', lbl));
+          return s;
+        };
+        pipe.appendChild(mkStep('Analyze', ci.pipeline?.analyze || 'idle'));
+        pipe.appendChild(createSvgIcon('arrowRight', 13));
+        pipe.appendChild(mkStep('Discover', ci.pipeline?.discover || 'idle'));
+        pipe.appendChild(createSvgIcon('arrowRight', 13));
+        pipe.appendChild(mkStep('Verify & Execute', ci.pipeline?.verify || 'idle'));
+        capBody.appendChild(pipe);
+
+        // Row 3B: Recent Activity
+        const actBody = document.getElementById('dash-activity-body');
+        actBody.replaceChildren();
+        const acts = (d.recentActivity || []).slice(0, 5);
+        if (!acts.length) {
+          actBody.appendChild(el('div', 'muted', 'No recent activity yet.'));
+        } else {
+          const ul = el('ul', 'activity-list');
+          for (const ev of acts) {
+            const li = el('li', 'activity-item');
+            const left = el('div', 'activity-left');
+            const icName = ev.status === 'error' ? 'alertCircle' : ev.eventType?.includes('skill') || ev.eventType?.includes('marketplace') ? 'gitBranch' : ev.eventType?.includes('research') ? 'info' : 'checkCircle';
+            const ic = createSvgIcon(icName, 15);
+            ic.style.color = ev.status === 'error' ? '#DC2626' : ev.status === 'warning' ? '#D97706' : '#10B981';
+            left.appendChild(ic);
+            left.appendChild(el('span', 'activity-text', ev.summary));
+            li.appendChild(left);
+            li.appendChild(el('span', 'activity-time', formatShortAgo(ev.timestamp)));
+            ul.appendChild(li);
+          }
+          actBody.appendChild(ul);
+        }
+
+        // Row 3C: Connected Resources
+        const resBody = document.getElementById('dash-resources-body');
+        resBody.replaceChildren();
+        const rUl = el('ul', 'resource-list');
+        for (const r of d.resources || []) {
+          const li = el('li', 'resource-item');
+          const left = el('span', 'resource-left');
+          if (r.id === 'github') {
+            left.appendChild(createGitHubOctocatSvg(16));
+          } else if (r.id === 'firecrawl') {
+            const fi = createSvgIcon('flame', 16);
+            fi.style.color = '#D97706';
+            left.appendChild(fi);
+          } else if (r.id === 'mcp') {
+            const si = createSvgIcon('server', 16);
+            si.style.color = '#0891B2';
+            left.appendChild(si);
+          } else if (r.id === 'browser') {
+            const gi = createSvgIcon('globe', 16);
+            gi.style.color = '#2563EB';
+            left.appendChild(gi);
+          } else {
+            const di = createSvgIcon('database', 16);
+            di.style.color = '#4F46E5';
+            left.appendChild(di);
+          }
+          left.appendChild(el('span', '', r.name));
+          li.appendChild(left);
+
+          const right = el('span', 'resource-right');
+          const ok = r.status === 'connected' || r.status === 'ready';
+          const isErr = r.status === 'error';
+          right.style.color = ok ? '#059669' : isErr ? '#DC2626' : '#64748B';
+          right.appendChild(el('span', '', r.detail));
+          right.appendChild(createSvgIcon(ok ? 'checkCircle' : isErr ? 'alertCircle' : 'circleSlash', 15));
+          li.appendChild(right);
+          rUl.appendChild(li);
+        }
+        resBody.appendChild(rUl);
+      } catch (err) {
+        console.error('Failed to load dashboard:', err);
+      }
+    }
+
+    let activeHierRunId = null;
+    let activeHierEs = null;
+    let lastHierSnapshot = null;
+
+    function statusBadge(st) {
+      const s = String(st || 'idle').toLowerCase();
+      return el('span', 'hier-status ' + s, s);
+    }
+
+    function renderHierTreeNode(node) {
+      const wrap = el('div', 'hier-tree-node');
+      const top = el('div', 'row');
+      top.style.justifyContent = 'space-between';
+      const left = el('div', 'row');
+      left.style.gap = '6px';
+      left.appendChild(el('span', 'badge accent num', 'L' + node.level));
+      left.appendChild(el('strong', '', node.role));
+      left.appendChild(el('span', 'muted num', (node.durationMs || 0) + 'ms'));
+      top.appendChild(left);
+      top.appendChild(statusBadge(node.status));
+      wrap.appendChild(top);
+      if (node.objective) {
+        const obj = el('div', 'muted', node.objective.slice(0, 110));
+        obj.style.marginTop = '3px';
+        wrap.appendChild(obj);
+      }
+      if (Array.isArray(node.children) && node.children.length > 0) {
+        const ch = el('div', 'hier-tree-children');
+        for (const c of node.children) ch.appendChild(renderHierTreeNode(c));
+        wrap.appendChild(ch);
+      }
+      return wrap;
+    }
+
+    function renderHierSnapshot(snap) {
+      if (!snap) return;
+      lastHierSnapshot = snap;
+      const badge = document.getElementById('hier-stream-badge');
+      badge.className = 'hier-status ' + (snap.status || 'idle');
+      badge.textContent = snap.status || 'idle';
+      const cancelBtn = document.getElementById('hier-cancel-btn');
+      cancelBtn.disabled = snap.status !== 'running';
+
+      document.getElementById('hier-run-meta').textContent =
+        'runId=' + snap.runId + ' | tier=' + snap.tier + ' | peakConcurrency=' + (snap.peakConcurrency || 0) + ' | duration=' + (snap.durationMs || 0) + 'ms';
+      document.getElementById('hier-agent-count').textContent = (snap.agents?.length || 0) + ' agents';
+
+      const treePanel = document.getElementById('hier-tree-panel');
+      treePanel.replaceChildren();
+      for (const root of snap.hierarchyTree || []) treePanel.appendChild(renderHierTreeNode(root));
+      if (!(snap.hierarchyTree || []).length) treePanel.appendChild(el('div', 'muted', 'No agents spawned yet.'));
+
+      const tasks = snap.tasks || [];
+      const done = tasks.filter((t) => t.status === 'completed').length;
+      const failed = tasks.filter((t) => t.status === 'failed').length;
+      const skipped = tasks.filter((t) => t.status === 'skipped').length;
+      document.getElementById('hier-wave-summary').textContent =
+        tasks.length + ' tasks (' + done + ' completed, ' + failed + ' failed, ' + skipped + ' skipped)';
+
+      const wavesPanel = document.getElementById('hier-waves-panel');
+      wavesPanel.replaceChildren();
+      const waveMap = new Map();
+      for (const t of tasks) {
+        const w = t.wave ?? 0;
+        if (!waveMap.has(w)) waveMap.set(w, []);
+        waveMap.get(w).push(t);
+      }
+      const sortedWaves = Array.from(waveMap.keys()).sort((a, b) => a - b);
+      for (const w of sortedWaves) {
+        const wBox = el('div', 'hier-wave-box');
+        wBox.appendChild(el('strong', '', 'Wave ' + w));
+        const grid = el('div', 'hier-wave-tasks');
+        for (const t of waveMap.get(w)) {
+          const tc = el('div', 'hier-task-card');
+          const row = el('div', 'row');
+          row.style.justifyContent = 'space-between';
+          row.appendChild(el('strong', '', t.taskId));
+          row.appendChild(statusBadge(t.status));
+          tc.appendChild(row);
+          tc.appendChild(el('div', 'muted', t.assignedRole + ' · ' + (t.durationMs || 0) + 'ms'));
+          if (t.dependsOn?.length) tc.appendChild(el('div', 'muted', 'dependsOn: ' + t.dependsOn.join(', ')));
+          if (t.error) {
+            const errEl = el('div', '', t.error);
+            errEl.style.color = '#DC2626';
+            errEl.style.marginTop = '3px';
+            tc.appendChild(errEl);
+          }
+          grid.appendChild(tc);
+        }
+        wBox.appendChild(grid);
+        wavesPanel.appendChild(wBox);
+      }
+
+      const auditPanel = document.getElementById('hier-audit-panel');
+      const aBadge = document.getElementById('hier-audit-badge');
+      auditPanel.replaceChildren();
+      if (snap.auditVerdict) {
+        const v = snap.auditVerdict.verdict;
+        aBadge.textContent = v;
+        aBadge.className = 'hier-status ' + (v === 'PASS' ? 'completed' : v === 'FAIL' ? 'failed' : 'waiting');
+        for (const c of snap.auditVerdict.checkedCriteria || []) {
+          const row = el('div', 'row');
+          row.style.marginBottom = '4px';
+          row.appendChild(el('span', 'badge ' + (c.passed ? 'ok' : 'err'), c.passed ? 'PASS' : 'FAIL'));
+          row.appendChild(el('span', '', c.criterion));
+          auditPanel.appendChild(row);
+        }
+        for (const g of snap.auditVerdict.gaps || []) {
+          const gEl = el('div', 'muted', 'Gap: ' + g);
+          gEl.style.color = '#B45309';
+          auditPanel.appendChild(gEl);
+        }
+      } else {
+        aBadge.textContent = 'pending';
+        aBadge.className = 'hier-status idle';
+        auditPanel.appendChild(el('div', 'muted', 'Auditor verdict pending.'));
+      }
+
+      renderHierMessages();
+    }
+
+    function renderHierMessages() {
+      const feed = document.getElementById('hier-msg-feed');
+      const filterType = document.getElementById('hier-msg-filter').value;
+      feed.replaceChildren();
+      const msgs = (lastHierSnapshot?.messages || []).filter((m) => !filterType || m.type === filterType);
+      for (const m of msgs.slice(-40).reverse()) {
+        const li = el('li', 'hier-msg-item');
+        const top = el('div', 'row');
+        top.style.justifyContent = 'space-between';
+        top.appendChild(el('span', 'badge accent', m.type));
+        top.appendChild(el('span', 'muted num', formatShortAgo(m.timestamp)));
+        li.appendChild(top);
+        const body = el('div', 'muted', (m.taskId ? '[' + m.taskId + '] ' : '') + m.status + ' · ' + JSON.stringify(m.payload || {}).slice(0, 140));
+        body.style.marginTop = '3px';
+        li.appendChild(body);
+        feed.appendChild(li);
+      }
+      if (!msgs.length) feed.appendChild(el('li', 'muted', 'No matching agent messages.'));
+    }
+
+    document.getElementById('hier-msg-filter').addEventListener('change', renderHierMessages);
+
+    function subscribeHierRun(runId) {
+      if (activeHierEs) { activeHierEs.close(); activeHierEs = null; }
+      activeHierRunId = runId;
+      const es = new EventSource('/api/runs/' + encodeURIComponent(runId) + '/stream');
+      activeHierEs = es;
+      es.addEventListener('snapshot', (e) => {
+        try { renderHierSnapshot(JSON.parse(e.data)); } catch {}
+      });
+      const refreshOnEvent = async () => {
+        try {
+          const r = await fetch('/api/runs/' + encodeURIComponent(runId));
+          if (r.ok) renderHierSnapshot(await r.json());
+        } catch {}
+      };
+      for (const evt of ['agent:spawned', 'agent:status', 'task:updated', 'wave:started', 'message:sent', 'audit:completed']) {
+        es.addEventListener(evt, refreshOnEvent);
+      }
+      for (const evt of ['run:completed', 'run:failed', 'run:cancelled']) {
+        es.addEventListener(evt, () => {
+          refreshOnEvent();
+          es.close();
+          if (activeHierEs === es) activeHierEs = null;
+          loadDashboard();
+        });
+      }
+      es.onerror = () => {
+        es.close();
+        if (activeHierEs === es) activeHierEs = null;
+      };
+    }
+
+    document.getElementById('hier-run-btn').addEventListener('click', async () => {
+      const objective = document.getElementById('hier-obj-input').value.trim();
+      if (!objective) return;
+      const tier = document.getElementById('hier-tier-select').value || undefined;
+      const res = await fetch('/api/runs/hierarchical', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ objective, tier, async: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data.runId) {
+        subscribeHierRun(data.runId);
+      }
+    });
+
+    document.getElementById('hier-cancel-btn').addEventListener('click', async () => {
+      if (!activeHierRunId) return;
+      await fetch('/api/runs/' + encodeURIComponent(activeHierRunId) + '/cancel', { method: 'POST' });
+    });
+
+    async function loadAgentsView() {
+      const list = document.getElementById('agents-registry-list');
+      list.replaceChildren();
+      try {
+        const [dashRes, liveRes] = await Promise.all([fetch('/api/dashboard'), fetch('/api/runs/live')]);
+        const d = await dashRes.json();
+        const live = await liveRes.json();
+        if (!activeHierRunId && Array.isArray(live.runs) && live.runs.length > 0) {
+          const r = await fetch('/api/runs/' + encodeURIComponent(live.runs[0].runId));
+          if (r.ok) renderHierSnapshot(await r.json());
+        }
+        const agents = d.agents?.agents || [];
+        for (const a of agents) {
+          const li = el('li');
+          const left = el('div', '');
+          const head = el('div', 'row');
+          head.style.gap = '6px';
+          const bIc = createSvgIcon('bot', 16);
+          bIc.style.color = '#2563EB';
+          head.appendChild(bIc);
+          head.appendChild(el('strong', '', a.name));
+          left.appendChild(head);
+          left.appendChild(el('div', 'muted', 'Tools: ' + ((a.allowedTools || []).join(', ') || 'none')));
+          li.appendChild(left);
+          const badgeCls = a.status === 'active' ? 'ok' : a.status === 'failed' ? 'err' : 'warn';
+          li.appendChild(el('span', 'badge ' + badgeCls, a.status));
+          list.appendChild(li);
+        }
+        if (!agents.length) {
+          list.appendChild(el('li', 'muted', 'No agents registered.'));
+        }
+      } catch {
+        list.appendChild(el('li', 'muted', 'Unable to load agent registry.'));
+      }
+    }
+
+    async function loadSettingsView() {
+      try {
+        const [secRes, dashRes, instRes] = await Promise.all([
+          fetch('/api/secrets'),
+          fetch('/api/dashboard'),
+          fetch('/api/marketplace/installed'),
+        ]);
+        const sec = await secRes.json();
+        const d = await dashRes.json();
+        const inst = await instRes.json();
+        document.getElementById('settings-keys-summary').textContent = (sec.badge?.totalConfigured || 0) + ' key(s) configured in encrypted vault.';
+        document.getElementById('settings-usage-summary').textContent = (d.usage?.today?.requests || 0) + ' / ' + (d.usage?.limits?.dailyRequests || 500) + ' daily requests used.';
+        document.getElementById('settings-caps-summary').textContent = (inst.capabilities || []).length + ' marketplace capability/capabilities installed.';
+        const rList = document.getElementById('settings-runtime-list');
+        rList.replaceChildren();
+        rList.appendChild(el('li', 'num', 'Ponytail mode: ' + (d.ponytailMode || 'full')));
+        rList.appendChild(el('li', 'vault-path', 'Vault: ' + (d.status?.vaultPath || '')));
+        rList.appendChild(el('li', 'num', 'Skills loaded: ' + (d.status?.skillsCount ?? 0)));
+      } catch {
+        // Non-fatal UI load error
+      }
+    }
+
+    // Global Search (Ctrl + K)
+    const gsInput = document.getElementById('global-search-input');
+    const gsDropdown = document.getElementById('global-search-dropdown');
+    let gsTimer = null;
+
+    function closeGlobalSearch() {
+      gsDropdown.classList.remove('open');
+      gsDropdown.replaceChildren();
+    }
+
+    async function runGlobalSearch(query) {
+      const q = query.trim();
+      if (!q) {
+        closeGlobalSearch();
+        return;
+      }
+      try {
+        const res = await fetch('/api/search?q=' + encodeURIComponent(q));
+        const d = await res.json();
+        gsDropdown.replaceChildren();
+        const addGroup = (title, items, renderLabel, onPick) => {
+          if (!items || !items.length) return;
+          gsDropdown.appendChild(el('div', 'search-group-lbl', title));
+          for (const item of items) {
+            const btn = el('button', 'search-res-btn');
+            btn.type = 'button';
+            btn.appendChild(el('span', '', renderLabel(item)));
+            btn.appendChild(el('span', 'muted', item.view));
+            btn.addEventListener('click', () => {
+              closeGlobalSearch();
+              gsInput.value = '';
+              onPick(item);
+            });
+            gsDropdown.appendChild(btn);
+          }
+        };
+        addGroup('Agents', d.agents, (a) => a.name, () => activateView('agents'));
+        addGroup('Vault & Tasks', d.tasks, (t) => t.path, () => activateView('vault'));
+        addGroup('Skills', d.skills, (s) => s.name + ' (' + s.source + ')', (s) => {
+          activateView('skills');
+          const inp = document.getElementById('skills-filter-input');
+          if (inp) { inp.value = s.name; renderSkillsSection(); }
+        });
+        addGroup('Installed', d.capabilities, (c) => c.name, () => activateView('installed'));
+        if (!gsDropdown.childNodes.length) {
+          gsDropdown.appendChild(el('div', 'muted', 'No matches for "' + q + '".'));
+        }
+        gsDropdown.classList.add('open');
+      } catch {
+        closeGlobalSearch();
+      }
+    }
+
+    gsInput.addEventListener('input', () => {
+      clearTimeout(gsTimer);
+      gsTimer = setTimeout(() => runGlobalSearch(gsInput.value), 160);
+    });
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        gsInput.focus();
+      } else if (e.key === 'Escape') {
+        closeGlobalSearch();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#global-search-wrap')) closeGlobalSearch();
+    });
+
     loadChatHistory();
-    Promise.all([loadModels(false), loadUsage(), loadPlugins(), loadStatus(), loadSecretsVault(), loadInstalledCount()]);
+    Promise.all([loadDashboard(), loadModels(false), loadUsage(), loadPlugins(), loadStatus(), loadSecretsVault(), loadInstalledCount()]);
   </script>
 </body>
 </html>`;

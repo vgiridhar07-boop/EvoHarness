@@ -165,6 +165,33 @@ export const HarnessManifestSchema = z.object({
     scripts: HarnessComponentSchema.default({}),
     plugins: HarnessComponentSchema.default({}),
   }),
+  hierarchy: z.object({
+    enabled: z.boolean().default(true),
+    maxDepth: z.number().int().min(1).max(10).default(4),
+    maxTotalAgents: z.number().int().min(1).max(100).default(15),
+    maxChildrenPerAgent: z.number().int().min(1).max(20).default(6),
+    enableComplexityRouting: z.boolean().default(true),
+  }).optional(),
+  execution: z.object({
+    maxConcurrency: z.number().int().min(1).max(32).default(4),
+    defaultTaskTimeoutMs: z.number().int().min(100).default(60000),
+    maxRunDurationMs: z.number().int().min(1000).default(300000),
+    defaultMaxRetries: z.number().int().min(0).max(5).default(1),
+    waveMode: z.enum(['dynamic-ready-queue', 'strict-wave']).default('dynamic-ready-queue'),
+  }).optional(),
+  communication: z.object({
+    maxMessagesPerRun: z.number().int().min(1).default(250),
+    allowDirectPeerMessaging: z.boolean().default(false),
+    redactPayloads: z.boolean().default(true),
+  }).optional(),
+  audit: z.object({
+    requiredForComplexRuns: z.boolean().default(true),
+    maxAuditRevisions: z.number().int().min(0).max(5).default(1),
+  }).optional(),
+  dashboard: z.object({
+    liveStream: z.boolean().default(true),
+    maxRetainedEvents: z.number().int().min(50).default(500),
+  }).optional(),
 });
 
 export function validateWithSchema(schema, data) {

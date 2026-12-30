@@ -75,5 +75,32 @@
         "src/mcp-client.js"
       ]
     }
+  },
+  "hierarchy": {
+    "enabled": true,
+    "maxDepth": 4,
+    "maxTotalAgents": 15,
+    "maxChildrenPerAgent": 6,
+    "enableComplexityRouting": true
+  },
+  "execution": {
+    "maxConcurrency": 4,
+    "defaultTaskTimeoutMs": 60000,
+    "maxRunDurationMs": 300000,
+    "defaultMaxRetries": 1,
+    "waveMode": "dynamic-ready-queue"
+  },
+  "communication": {
+    "maxMessagesPerRun": 250,
+    "allowDirectPeerMessaging": false,
+    "redactPayloads": true
+  },
+  "audit": {
+    "requiredForComplexRuns": true,
+    "maxAuditRevisions": 1
+  },
+  "dashboard": {
+    "liveStream": true,
+    "maxRetainedEvents": 500
   }
 }

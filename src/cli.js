@@ -97,7 +97,10 @@ export async function runCli(argv = process.argv.slice(2), deps = {}) {
         return { exitCode: 1 };
       }
       const limit = values.limit ? Number(values.limit) : 5;
-      const result = await orchestrator.discover(query, values.objective || query, { limit });
+      const result = await orchestrator.discover(query, values.objective || query, {
+        limit,
+        explicitUserSearch: true,
+      });
       if (values.json) {
         stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       } else {

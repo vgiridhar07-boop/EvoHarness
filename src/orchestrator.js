@@ -20,8 +20,14 @@ import { ResearchEngine } from './research-engine.js';
 import { McpClientWrapper } from './mcp-client.js';
 import { AuditorAgent } from './auditor-agent.js';
 import { EvolutionEngine, captureBaselineTrace } from './evolution-engine.js';
+import { HierarchicalRunEngine } from './hierarchical-engine.js';
 import { resolvePonytailMode } from './ponytail.js';
 import { classifyIntent, INTENT_TYPES, isValidSearchQuery } from './intent-gate.js';
+import {
+  assertExternalSearchAuthorized,
+  evaluateSkillResolutionGate,
+  RESOLUTION_TYPES,
+} from './skill-resolution-gate.js';
 import { logAuditEvent, readAuditLog, redactSecrets } from './security.js';
 
 /**
@@ -114,6 +120,19 @@ export class HarnessOrchestrator {
         auditLogPath: this.auditLogPath,
         memory: this.memory,
       });
+
+    this.hierarchicalEngine =
+      options.hierarchicalEngine ||
+      new HierarchicalRunEngine({
+        manifest: this.manifest,
+        planner: this.planner,
+        researchEngine: this.researchEngine,
+        browserAgent: this.browserAgent,
+        memory: this.memory,
+        evolutionEngine: this.evolutionEngine,
+        auditor: this.auditor,
+        auditLogPath: this.auditLogPath,
+      });
   }
 
   #loadOrDefaultManifest(manifestPath) {
@@ -153,11 +172,21 @@ export class HarnessOrchestrator {
       (intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
         intentResult.intent === INTENT_TYPES.GENERAL_QA)
     ) {
+      const skippedResolution = await evaluateSkillResolutionGate({
+        objective: objectiveText,
+        inventory: [],
+        intentResult,
+        auditLogPath: this.auditLogPath,
+        eventEmitter: options.eventEmitter,
+        persistAudit: false,
+      });
       return {
         runId,
         taskId: null,
         intent: intentResult.intent,
         intentResult,
+        skillResolution: skippedResolution,
+        skillGateEvents: skippedResolution.traceEvents,
         skippedDiscovery: true,
         plan: null,
         discovery: null,
@@ -178,41 +207,81 @@ export class HarnessOrchestrator {
 
     this.#markSubtask(plan, 't1-understand', 'completed');
 
-    // 2. Capability gap & GitHub discovery + ApprovalGate (structured query only; never raw greetings)
+    // 2. Layer 2 Inbuilt-First Capability Resolution Gate (BEFORE any external discovery)
+    const localInventory =
+      options.localInventory ||
+      (typeof this.registry.getUnifiedLocalInventory === 'function'
+        ? this.registry.getUnifiedLocalInventory({
+            marketplaceManager: options.marketplaceManager || null,
+            pluginStore: options.pluginStore || null,
+            secretsVault: options.secretsVault || null,
+          })
+        : []);
+
+    const explicitUserSearch = Boolean(
+      options.explicitUserSearch || options.discoverQuery || options.runDiscovery
+    );
+    const skillResolution =
+      options.skillResolution ||
+      (await evaluateSkillResolutionGate({
+        objective: plan.objective,
+        subtasks: plan.subtasks,
+        inventory: localInventory,
+        intentResult,
+        explicitUserSearch,
+        llmEvaluator: options.gateLlmEvaluator || null,
+        auditLogPath: this.auditLogPath,
+        eventEmitter: options.eventEmitter,
+      }));
+    const skillGateEvents = skillResolution.traceEvents || [];
+
+    // 3. Scoped external discovery + ApprovalGate (only when authorized by the Resolution Gate)
     let discovery = null;
     const approvals = [];
-    const candidateDiscoverQuery =
-      options.discoverQuery ||
-      (plan.capabilities.missing.length > 0
-        ? `${plan.capabilities.missing.join(' ')} mcp skill`
-        : '');
     const shouldDiscover =
-      (Boolean(options.discoverQuery) ||
-        Boolean(options.runDiscovery) ||
-        plan.capabilities.missing.length > 0) &&
-      isValidSearchQuery(candidateDiscoverQuery);
+      !options.skipDiscovery &&
+      skillResolution.shouldSearchExternalSkills === true;
 
     if (shouldDiscover) {
-      try {
-        discovery = await this.discover(candidateDiscoverQuery, plan.objective, {
-          limit: options.discoveryLimit ?? 3,
-        });
-        toolCalls.push({ role: 'planner', toolName: 'github_search', location: 'orchestrator.discover' });
+      const gapQueries = options.discoverQuery
+        ? [options.discoverQuery]
+        : (skillResolution.missingCapabilities || [])
+            .map((m) => m.searchQuery)
+            .filter((q) => isValidSearchQuery(q));
 
-        for (const rec of discovery.recommendations) {
-          if (rec.recommendedAction === 'install' || rec.recommendedAction === 'review') {
-            const decision = await this.approvalGate.requestApproval({
-              action: 'enable_third_party_skill',
-              target: rec.name,
-              reason: `Discovered candidate (score=${rec.scores.overall}, risk=${rec.scores.securityRisk})`,
-              risk: rec.scores.securityRisk >= 0.5 ? 'high' : 'medium',
-              metadata: { url: rec.url, recommendedAction: rec.recommendedAction },
+      if (gapQueries.length > 0) {
+        try {
+          const allRecs = [];
+          let lastDiscovery = null;
+          for (const q of gapQueries) {
+            lastDiscovery = await this.discover(q, plan.objective, {
+              limit: options.discoveryLimit ?? 3,
+              resolutionDecision: skillResolution,
+              explicitUserSearch,
+              enforceSkillGate: true,
             });
-            approvals.push(decision);
+            allRecs.push(...(lastDiscovery.recommendations || []));
           }
+          discovery = lastDiscovery
+            ? { ...lastDiscovery, queries: gapQueries, recommendations: allRecs }
+            : null;
+          toolCalls.push({ role: 'planner', toolName: 'github_search', location: 'orchestrator.discover' });
+
+          for (const rec of discovery?.recommendations || []) {
+            if (rec.recommendedAction === 'install' || rec.recommendedAction === 'review') {
+              const decision = await this.approvalGate.requestApproval({
+                action: 'enable_third_party_skill',
+                target: rec.name,
+                reason: `Discovered candidate (score=${rec.scores.overall}, risk=${rec.scores.securityRisk})`,
+                risk: rec.scores.securityRisk >= 0.5 ? 'high' : 'medium',
+                metadata: { url: rec.url, recommendedAction: rec.recommendedAction },
+              });
+              approvals.push(decision);
+            }
+          }
+        } catch (err) {
+          errors.push(`Discovery warning: ${redactSecrets(err?.message || String(err))}`);
         }
-      } catch (err) {
-        errors.push(`Discovery warning: ${redactSecrets(err?.message || String(err))}`);
       }
     }
 
@@ -299,6 +368,7 @@ export class HarnessOrchestrator {
     const persistedNotes = await this.#persistRunToObsidian({
       runId,
       plan,
+      skillResolution,
       researchReport,
       shortlist,
       auditReport,
@@ -310,6 +380,8 @@ export class HarnessOrchestrator {
         eventType: 'orchestrator_run_complete',
         runId,
         taskId: plan.taskId,
+        skillResolution: skillResolution.resolution,
+        shouldSearchExternalSkills: skillResolution.shouldSearchExternalSkills,
         auditPassed: auditReport.passed,
         auditScore: auditReport.score,
         findingCount: shortlist.length,
@@ -321,6 +393,11 @@ export class HarnessOrchestrator {
       runId,
       taskId: plan.taskId,
       manifest: this.manifest,
+      intent: intentResult.intent,
+      intentResult,
+      skillResolution,
+      skillGateEvents,
+      skippedDiscovery: !shouldDiscover,
       plan,
       memoryPreFetch,
       discovery,
@@ -335,7 +412,30 @@ export class HarnessOrchestrator {
     };
   }
 
+  async executeHierarchical(objective, options = {}) {
+    return this.hierarchicalEngine.execute(objective, options);
+  }
+
+  getRunSnapshot(runId) {
+    return this.hierarchicalEngine.getRunSnapshot(runId);
+  }
+
+  listHierarchicalRuns() {
+    return this.hierarchicalEngine.listRuns();
+  }
+
+  cancelRun(runId, reason = 'Cancelled by user') {
+    return this.hierarchicalEngine.cancelRun(runId, reason);
+  }
+
   async discover(query, taskObjective = query, options = {}) {
+    if (options.enforceSkillGate === true || options.resolutionDecision !== undefined) {
+      assertExternalSearchAuthorized({
+        resolutionDecision: options.resolutionDecision ?? null,
+        explicitUserSearch: options.explicitUserSearch === true,
+        source: 'HarnessOrchestrator.discover',
+      });
+    }
     return this.githubDiscovery.discover(query, taskObjective, options);
   }
 
@@ -380,7 +480,7 @@ export class HarnessOrchestrator {
     if (sub) sub.status = status;
   }
 
-  async #persistRunToObsidian({ runId, plan, researchReport, shortlist, auditReport, evolution }) {
+  async #persistRunToObsidian({ runId, plan, skillResolution, researchReport, shortlist, auditReport, evolution }) {
     const taskPath = `01-Tasks/${plan.taskId}.md`;
     const lessonPath = `06-Lessons/lesson-${plan.taskId}.md`;
 
@@ -401,6 +501,18 @@ export class HarnessOrchestrator {
         ? shortlist.map((item, idx) => `${idx + 1}. [${item.provider}] ${item.title} — ${item.url}`)
         : ['No sourced opportunities collected.'];
 
+    const gateLines = skillResolution
+      ? [
+          `- Resolution: \`${skillResolution.resolution}\``,
+          `- External Search Triggered: \`${skillResolution.shouldSearchExternalSkills}\``,
+          `- Matched Local Skills: ${skillResolution.matchedLocalSkills.length ? skillResolution.matchedLocalSkills.map((s) => `${s.skillId} (${s.source}:${s.status})`).join(', ') : 'none'}`,
+          `- Missing Capabilities: ${skillResolution.missingCapabilities.length ? skillResolution.missingCapabilities.map((m) => m.requiredCapability).join(', ') : 'none'}`,
+          skillResolution.missingConfigSkills.length
+            ? `- Missing Config Keys: ${skillResolution.missingConfigSkills.map((c) => `${c.skillId}=[${c.missingKeys.join(', ')}]`).join(', ')}`
+            : '',
+        ].filter(Boolean)
+      : ['- Not evaluated'];
+
     const taskBody = [
       `# Task: ${plan.objective}`,
       '',
@@ -412,6 +524,9 @@ export class HarnessOrchestrator {
       '',
       `- Related Lesson: ${formatWikilink(lessonPath)}`,
       evolution ? `- Evolution Candidate: ${formatWikilink(`05-Evolution/${evolution.candidate.candidateId}`)}` : '',
+      '',
+      '## Skill Resolution Gate',
+      ...gateLines,
       '',
       '## Research Shortlist (URL-Verified)',
       ...shortlistLines,
@@ -429,6 +544,7 @@ export class HarnessOrchestrator {
       frontmatter: {
         status: noteStatus,
         risk: plan.requiresApproval ? 'high' : 'low',
+        skillResolution: skillResolution?.resolution || RESOLUTION_TYPES.NATIVE_LLM_SUFFICIENT,
         tags: ['task', 'orchestrator'],
       },
       body: taskBody,
@@ -442,7 +558,7 @@ export class HarnessOrchestrator {
       '',
       formatCallout(
         'note',
-        `Providers used: ${(researchReport?.providersUsed || []).join(', ') || 'none'}. Findings: ${shortlist.length}. Audit score: ${auditReport.score}.`,
+        `Resolution: ${skillResolution?.resolution || 'n/a'} (externalSearch=${Boolean(skillResolution?.shouldSearchExternalSkills)}). Providers used: ${(researchReport?.providersUsed || []).join(', ') || 'none'}. Findings: ${shortlist.length}. Audit score: ${auditReport.score}.`,
         'Takeaway'
       ),
     ].join('\n');

@@ -53,6 +53,18 @@ const CURATED_CATALOG = Object.freeze([
     category: 'workflow',
   },
   {
+    name: 'vercel-skills',
+    sourceUrl: 'https://github.com/vercel-labs/skills',
+    description: 'CLI for the open agent skills ecosystem (skills.sh) shipping the find-skills agent skill for discovering and installing reusable skills.',
+    category: 'workflow',
+  },
+  {
+    name: 'agentic-awesome-skills',
+    sourceUrl: 'https://github.com/sickn33/agentic-awesome-skills',
+    description: 'AAS Core community library indexing 4,039+ reusable agent skills via skills_index.json for on-demand, security-scanned, approval-gated installation.',
+    category: 'catalog',
+  },
+  {
     name: 'obsidian-skills',
     sourceUrl: 'https://github.com/obsidianmd/obsidian-skills',
     description: 'Official Obsidian Agent Skills (markdown, bases, json-canvas, obsidian-cli, defuddle).',
@@ -110,6 +122,23 @@ export class PluginStore {
     this.auditLogPath = options.auditLogPath ?? 'logs/audit.jsonl';
     this.registryFactory = options.registryFactory ?? (() => createSkillRegistry());
     this.githubDiscovery = options.githubDiscovery ?? createGitHubDiscovery();
+    this._aasIndexCache = null;
+  }
+
+  #loadAasIndex() {
+    if (this._aasIndexCache !== null) return this._aasIndexCache;
+    const indexPath = path.join(this.referencesDir, 'agentic-awesome-skills', 'skills_index.json');
+    if (!fs.existsSync(indexPath)) {
+      this._aasIndexCache = [];
+      return this._aasIndexCache;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      this._aasIndexCache = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      this._aasIndexCache = [];
+    }
+    return this._aasIndexCache;
   }
 
   #readConfig() {
@@ -141,7 +170,8 @@ export class PluginStore {
             entry.source === 'superpowers' ||
             entry.source === 'karpathy' ||
             entry.source === 'untangle' ||
-            entry.source === 'lifeos'
+            entry.source === 'lifeos' ||
+            entry.source === 'vercel-skills'
         )
         .map((entry) => ({
           id: entry.id,
@@ -165,7 +195,7 @@ export class PluginStore {
     return { inbuilt, installed };
   }
 
-  #scanReferences(query = '') {
+  #scanReferences(query = '', limit = 50) {
     if (!fs.existsSync(this.referencesDir)) return [];
     const results = [];
     const q = query.trim().toLowerCase();
@@ -179,7 +209,13 @@ export class PluginStore {
         return;
       }
       for (const entry of entries) {
-        if (entry.name === '.git' || entry.name === 'node_modules') continue;
+        if (
+          entry.name === '.git' ||
+          entry.name === 'node_modules' ||
+          (depth === 0 && entry.name === 'agentic-awesome-skills')
+        ) {
+          continue;
+        }
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(full, depth + 1);
@@ -206,10 +242,50 @@ export class PluginStore {
     };
 
     walk(this.referencesDir, 0);
+
+    // Query indexed agentic-awesome-skills (4,039 skills) without walking 47k+ files synchronously
+    const aasIndex = this.#loadAasIndex();
+    if (aasIndex.length > 0) {
+      const aasRoot = path.join(this.referencesDir, 'agentic-awesome-skills');
+      const maxAas = Math.max(1, Math.min(Number(limit) || 50, 100));
+      let added = 0;
+      for (const item of aasIndex) {
+        if (added >= maxAas) break;
+        const name = item.name || item.id || '';
+        const description = item.description || '';
+        const category = item.category || 'community';
+        if (q && !`${name} ${item.id || ''} ${description} ${category}`.toLowerCase().includes(q)) {
+          continue;
+        }
+        const relSkillPath = item.path ? `${item.path.replace(/\\/g, '/')}/SKILL.md` : '';
+        const fullSkillPath = relSkillPath ? path.resolve(aasRoot, relSkillPath) : '';
+        const safeRead =
+          fullSkillPath &&
+          fullSkillPath.startsWith(path.resolve(aasRoot) + path.sep) &&
+          fs.existsSync(fullSkillPath);
+        const content = safeRead ? fs.readFileSync(fullSkillPath, 'utf8') : description;
+        const { body } = parseSkillFrontmatter(content);
+        const scan = scanUntrustedInput(content);
+
+        results.push({
+          name,
+          source: 'agentic-awesome-skills',
+          sourceUrl: `file://agentic-awesome-skills/${relSkillPath}`,
+          description,
+          content: (body || content).slice(0, 4000),
+          category,
+          risk: item.risk || 'unknown',
+          license: item.license || 'MIT',
+          securityScan: scan,
+        });
+        added += 1;
+      }
+    }
+
     return results;
   }
 
-  async browseSources({ source = 'catalog', query = '' } = {}) {
+  async browseSources({ source = 'catalog', query = '', limit = 50 } = {}) {
     if (source === 'github') {
       const discovery = await this.githubDiscovery.discover(query || 'agent skill mcp');
       return {
@@ -235,7 +311,7 @@ export class PluginStore {
     if (source === 'references') {
       return {
         source: 'references',
-        items: this.#scanReferences(query),
+        items: this.#scanReferences(query, limit),
       };
     }
 

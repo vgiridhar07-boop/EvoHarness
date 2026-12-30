@@ -1,5 +1,9 @@
 import { TaskPlanSchema } from './schemas.js';
+import { TaskNodeSchema } from './agent-contracts.js';
+import { validateAndWaveDag } from './dag-scheduler.js';
+import { COMPLEXITY_TIERS } from './complexity-router.js';
 import { createSkillRegistry } from './skill-registry.js';
+import { buildSkillResolutionPromptBlock } from './skill-resolution-gate.js';
 
 const CAPABILITY_KEYWORDS = {
   research: ['research', 'search', 'investigate', 'compare', 'verify', 'firecrawl', 'source'],
@@ -85,6 +89,218 @@ export class TaskPlanner {
     this.registry = options.registry ?? createSkillRegistry();
     this.memoryReader = options.memoryReader ?? null;
     this.defaultPonytailMode = options.defaultPonytailMode ?? process.env.PONYTAIL_DEFAULT_MODE ?? 'full';
+  }
+
+  /**
+   * Builds a statically validated, multi-wave hierarchical TaskNode DAG for
+   * HierarchicalRunEngine while preserving existing plan() behavior.
+   */
+  buildHierarchicalDag({
+    runId,
+    objective,
+    complexityTier = COMPLEXITY_TIERS.TIER_2_MODERATE,
+    domains = [],
+    customTasks = null,
+    executionConfig = {},
+  } = {}) {
+    const defaultTimeoutMs = executionConfig.defaultTaskTimeoutMs ?? 60000;
+    const defaultMaxRetries = executionConfig.defaultMaxRetries ?? 1;
+
+    if (Array.isArray(customTasks) && customTasks.length > 0) {
+      const nodes = customTasks.map((t) =>
+        TaskNodeSchema.parse({
+          taskId: t.taskId || t.id,
+          runId,
+          title: t.title || t.taskId || t.id,
+          objective: t.objective || objective,
+          assignedRole: t.assignedRole || t.assignedAgent || 'custom',
+          assignedAgentId: null,
+          parentTaskId: t.parentTaskId || null,
+          dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn : [],
+          inputContract: t.inputContract || {},
+          outputContract: t.outputContract || {},
+          status: 'queued',
+          timeoutMs: t.timeoutMs ?? defaultTimeoutMs,
+          maxRetries: t.maxRetries ?? defaultMaxRetries,
+        })
+      );
+      return validateAndWaveDag(nodes);
+    }
+
+    const raw = [];
+    const activeDomains = domains.length > 0 ? domains : inferTaskCapabilities(objective);
+
+    if (complexityTier === COMPLEXITY_TIERS.TIER_1_SIMPLE) {
+      raw.push({
+        taskId: 'task-direct',
+        title: 'Direct execution',
+        objective,
+        assignedRole: activeDomains.includes('obsidian') || activeDomains.includes('memory') ? 'memory' : 'researcher',
+        dependsOn: [],
+        inputContract: { topic: 'direct' },
+        outputContract: { summary: 'string' },
+      });
+    } else if (complexityTier === COMPLEXITY_TIERS.TIER_2_MODERATE) {
+      const workerTasks = [];
+      if (activeDomains.some((d) => ['research', 'database_or_ext', 'github'].includes(d))) {
+        workerTasks.push({
+          taskId: 'wave0-research',
+          title: 'Gather grounded research evidence',
+          objective: `Research evidence for: ${objective}`,
+          assignedRole: 'researcher',
+          dependsOn: [],
+          inputContract: { topic: 'research' },
+          outputContract: { findings: 'array', summary: 'string' },
+        });
+      }
+      if (activeDomains.some((d) => ['browser'].includes(d))) {
+        workerTasks.push({
+          taskId: 'wave0-browser',
+          title: 'Inspect browser/web sources',
+          objective: `Extract web context for: ${objective}`,
+          assignedRole: 'browser',
+          dependsOn: [],
+          inputContract: { topic: 'browser' },
+          outputContract: { snapshots: 'array', status: 'string' },
+        });
+      }
+      if (activeDomains.some((d) => ['memory', 'obsidian'].includes(d))) {
+        workerTasks.push({
+          taskId: 'wave0-memory',
+          title: 'Recall scoped vault memory',
+          objective: `Query prior memory for: ${objective}`,
+          assignedRole: 'memory',
+          dependsOn: [],
+          inputContract: { topic: 'memory' },
+          outputContract: { records: 'array' },
+        });
+      }
+      if (workerTasks.length < 2) {
+        if (!workerTasks.some((t) => t.taskId === 'wave0-research')) {
+          workerTasks.push({
+            taskId: 'wave0-research',
+            title: 'Gather grounded research evidence',
+            objective: `Research evidence for: ${objective}`,
+            assignedRole: 'researcher',
+            dependsOn: [],
+            inputContract: { topic: 'research' },
+            outputContract: { findings: 'array', summary: 'string' },
+          });
+        }
+        if (!workerTasks.some((t) => t.taskId === 'wave0-memory')) {
+          workerTasks.push({
+            taskId: 'wave0-memory',
+            title: 'Recall scoped vault memory',
+            objective: `Query prior memory for: ${objective}`,
+            assignedRole: 'memory',
+            dependsOn: [],
+            inputContract: { topic: 'memory' },
+            outputContract: { records: 'array' },
+          });
+        }
+      }
+      raw.push(...workerTasks);
+      raw.push({
+        taskId: 'wave1-synthesize',
+        title: 'Aggregate specialist outputs',
+        objective: `Synthesize findings for: ${objective}`,
+        assignedRole: 'planner',
+        dependsOn: workerTasks.map((t) => t.taskId),
+        inputContract: { topic: 'synthesis' },
+        outputContract: { summary: 'string' },
+      });
+    } else {
+      // Tier 3 Complex: multi-supervisor parallel waves
+      raw.push(
+        {
+          taskId: 'sup-research-gather',
+          title: 'Research workstream: evidence gathering',
+          objective: `Research grounded sources for: ${objective}`,
+          assignedRole: 'researcher',
+          parentTaskId: 'sup-investigation',
+          dependsOn: [],
+          inputContract: { topic: 'research' },
+          outputContract: { findings: 'array', summary: 'string' },
+        },
+        {
+          taskId: 'sup-browser-extract',
+          title: 'Research workstream: web inspection',
+          objective: `Inspect relevant web pages for: ${objective}`,
+          assignedRole: 'browser',
+          parentTaskId: 'sup-investigation',
+          dependsOn: [],
+          inputContract: { topic: 'browser' },
+          outputContract: { snapshots: 'array', status: 'string' },
+        },
+        {
+          taskId: 'sup-memory-recall',
+          title: 'Knowledge workstream: vault recall',
+          objective: `Recall prior verified lessons for: ${objective}`,
+          assignedRole: 'memory',
+          parentTaskId: 'sup-verification',
+          dependsOn: [],
+          inputContract: { topic: 'memory' },
+          outputContract: { records: 'array' },
+        },
+        {
+          taskId: 'sup-investigation-synth',
+          title: 'Investigation supervisor synthesis',
+          objective: `Synthesize investigation branch for: ${objective}`,
+          assignedRole: 'supervisor',
+          parentTaskId: 'sup-investigation',
+          dependsOn: ['sup-research-gather', 'sup-browser-extract'],
+          inputContract: { topic: 'investigation_synthesis' },
+          outputContract: { summary: 'string' },
+        },
+        {
+          taskId: 'sup-verification-check',
+          title: 'Verification workstream: improvement & checks',
+          objective: `Evaluate readiness and improvement proposals for: ${objective}`,
+          assignedRole: 'evolution',
+          parentTaskId: 'sup-verification',
+          dependsOn: ['sup-memory-recall', 'sup-investigation-synth'],
+          inputContract: { topic: 'evolution' },
+          outputContract: { status: 'string', summary: 'string' },
+        },
+        {
+          taskId: 'master-aggregate',
+          title: 'Master result aggregation',
+          objective: `Aggregate all supervisor branches for: ${objective}`,
+          assignedRole: 'orchestrator',
+          dependsOn: ['sup-investigation-synth', 'sup-verification-check'],
+          inputContract: { topic: 'final_aggregation' },
+          outputContract: { summary: 'string' },
+        }
+      );
+    }
+
+    const nodes = raw.map((t) =>
+      TaskNodeSchema.parse({
+        ...t,
+        runId,
+        assignedAgentId: null,
+        parentTaskId: t.parentTaskId || null,
+        dependsOn: t.dependsOn || [],
+        status: 'queued',
+        timeoutMs: t.timeoutMs ?? defaultTimeoutMs,
+        maxRetries: t.maxRetries ?? defaultMaxRetries,
+      })
+    );
+    return validateAndWaveDag(nodes);
+  }
+
+  /**
+   * Returns the live Layer 3 system-prompt block listing INBUILT_AND_INSTALLED_SKILLS
+   * and the Skill Resolution Policy instructions.
+   * @param {object} [options]
+   * @returns {string}
+   */
+  getSkillResolutionPromptBlock(options = {}) {
+    const inventory =
+      typeof this.registry.getUnifiedLocalInventory === 'function'
+        ? this.registry.getUnifiedLocalInventory(options)
+        : [];
+    return buildSkillResolutionPromptBlock(inventory, options);
   }
 
   /**

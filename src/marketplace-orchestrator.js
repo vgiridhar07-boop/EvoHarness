@@ -7,6 +7,11 @@ import {
 import { scanCapabilitySecurity } from './marketplace-scanner.js';
 import { McpClientWrapper } from './mcp-client.js';
 import { classifyIntent, INTENT_TYPES, isValidSearchQuery } from './intent-gate.js';
+import {
+  assertExternalSearchAuthorized,
+  evaluateSkillResolutionGate,
+  RESOLUTION_TYPES,
+} from './skill-resolution-gate.js';
 import { logAuditEvent, redactSecrets } from './security.js';
 
 export const MIN_GAP_CONFIDENCE = 0.65;
@@ -288,6 +293,12 @@ export class MarketplaceOrchestrator {
     limitPerGap = 5,
     intentResult: providedIntent = null,
     bypassIntentGate = false,
+    skillRegistry = null,
+    pluginStore = null,
+    localInventory = null,
+    resolutionDecision: providedResolution = null,
+    explicitUserSearch = false,
+    eventEmitter = null,
   }) {
     const hasLlmKey = Boolean(
       secretsVault && typeof secretsVault.getVaultBadgeSummary === 'function'
@@ -299,17 +310,78 @@ export class MarketplaceOrchestrator {
     // Hard stop: conversational or general Q&A NEVER triggers external registry discovery or audit pollution
     if (
       !bypassIntentGate &&
+      !explicitUserSearch &&
       (intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
         intentResult.intent === INTENT_TYPES.GENERAL_QA)
     ) {
+      const skippedResolution = {
+        resolution: RESOLUTION_TYPES.NATIVE_LLM_SUFFICIENT,
+        canCompleteWithLocalSkills: true,
+        shouldSearchExternalSkills: false,
+        matchedLocalSkills: [],
+        missingCapabilities: [],
+        missingConfigSkills: [],
+        reasoning: `Task classified as ${intentResult.intent}; external skill search skipped.`,
+      };
       return {
         skipped: true,
         intent: intentResult.intent,
         intentResult,
+        skillResolution: skippedResolution,
         sessionId: null,
         objective,
         agentRole,
         gaps: { required: [], covered: [], missing: [], intent: intentResult.intent, skipped: true },
+        recommendations: [],
+        dismissedGapIds: [],
+        activatedCapabilities: [],
+      };
+    }
+
+    // Layer 2 Inbuilt-First Resolution Gate (when caller supplies a decision, registry, or unified inventory)
+    let skillResolution = providedResolution || null;
+    if (!skillResolution && (skillRegistry || localInventory)) {
+      const inventory =
+        localInventory ||
+        (skillRegistry && typeof skillRegistry.getUnifiedLocalInventory === 'function'
+          ? skillRegistry.getUnifiedLocalInventory({
+              marketplaceManager: manager,
+              pluginStore,
+              secretsVault,
+              agentRole,
+            })
+          : []);
+      skillResolution = await evaluateSkillResolutionGate({
+        objective,
+        inventory,
+        intentResult,
+        hasLlmKey,
+        explicitUserSearch,
+        auditLogPath: this.auditLogPath,
+        eventEmitter,
+      });
+    }
+
+    if (skillResolution && skillResolution.shouldSearchExternalSkills === false) {
+      return {
+        skipped: true,
+        intent: intentResult.intent,
+        intentResult,
+        skillResolution,
+        sessionId: null,
+        objective,
+        agentRole,
+        gaps: {
+          required: skillResolution.matchedLocalSkills.flatMap((m) =>
+            m.coversSubtasks.map((d) => ({ domain: d, coveredBy: m.skillId }))
+          ),
+          covered: skillResolution.matchedLocalSkills.flatMap((m) =>
+            m.coversSubtasks.map((d) => ({ domain: d, coveredBy: m.skillId }))
+          ),
+          missing: [],
+          intent: intentResult.intent,
+          skipped: true,
+        },
         recommendations: [],
         dismissedGapIds: [],
         activatedCapabilities: [],
@@ -323,12 +395,50 @@ export class MarketplaceOrchestrator {
       bypassIntentGate,
     });
 
+    // Scoped Gap Search Rule: when a Resolution Gate decision is active, restrict search
+    // strictly to its missingCapabilities (never re-search covered local capabilities).
+    let targetGaps = gaps.missing;
+    if (skillResolution && Array.isArray(skillResolution.missingCapabilities)) {
+      const allowedCaps = new Set(
+        skillResolution.missingCapabilities.map((m) => String(m.requiredCapability || '').toLowerCase())
+      );
+      if (skillResolution.resolution === RESOLUTION_TYPES.PARTIAL_GAP) {
+        targetGaps = gaps.missing.filter((g) => allowedCaps.has(g.domain.toLowerCase()));
+      } else if (
+        skillResolution.resolution === RESOLUTION_TYPES.EXPLICIT_USER_SEARCH_REQUEST &&
+        gaps.missing.length === 0 &&
+        skillResolution.missingCapabilities.length > 0
+      ) {
+        targetGaps = skillResolution.missingCapabilities.map((mc) => ({
+          gapId: `gap-${String(mc.requiredCapability).replace(/[^a-z0-9_-]+/gi, '-').toLowerCase()}`,
+          domain: mc.requiredCapability,
+          preferredType: 'agent_skill',
+          searchQuery: mc.searchQuery,
+          confidence: 0.9,
+        }));
+      } else if (skillResolution.resolution === RESOLUTION_TYPES.EXPLICIT_USER_SEARCH_REQUEST) {
+        targetGaps = skillResolution.missingCapabilities.map((mc) => {
+          const matched = gaps.missing.find((g) => g.domain.toLowerCase() === String(mc.requiredCapability).toLowerCase());
+          return (
+            matched || {
+              gapId: `gap-${String(mc.requiredCapability).replace(/[^a-z0-9_-]+/gi, '-').toLowerCase()}`,
+              domain: mc.requiredCapability,
+              preferredType: 'agent_skill',
+              searchQuery: mc.searchQuery,
+              confidence: 0.9,
+            }
+          );
+        });
+      }
+    }
+
     // Inventory Check First: if all required capabilities are already present (or none needed), skip external search
-    if (gaps.missing.length === 0) {
+    if (targetGaps.length === 0) {
       return {
         skipped: true,
         intent: intentResult.intent,
         intentResult,
+        skillResolution,
         sessionId: null,
         objective,
         agentRole,
@@ -339,10 +449,25 @@ export class MarketplaceOrchestrator {
       };
     }
 
+    // Discovery-Layer Guardrail: require verified gate missingCapabilities or explicit override
+    if (skillResolution || explicitUserSearch) {
+      assertExternalSearchAuthorized({
+        resolutionDecision: skillResolution,
+        explicitUserSearch,
+        source: 'MarketplaceOrchestrator.discoverAndRankForGaps',
+      });
+    } else if (gaps.missing.length === 0) {
+      assertExternalSearchAuthorized({
+        resolutionDecision: null,
+        explicitUserSearch: false,
+        source: 'MarketplaceOrchestrator.discoverAndRankForGaps',
+      });
+    }
+
     const recommendations = [];
     let externalSearchesPerformed = 0;
 
-    for (const gap of gaps.missing) {
+    for (const gap of targetGaps) {
       const domainSpec = CAPABILITY_DOMAINS.find((d) => d.domain === gap.domain);
       const query = gap.searchQuery || domainSpec?.searchQuery || '';
       const confidence = typeof gap.confidence === 'number' ? gap.confidence : 0;
@@ -475,6 +600,7 @@ export class MarketplaceOrchestrator {
       skipped: false,
       intent: intentResult.intent,
       intentResult,
+      skillResolution,
       sessionId,
       objective,
       agentRole,
