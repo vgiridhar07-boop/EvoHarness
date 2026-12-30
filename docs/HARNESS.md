@@ -123,7 +123,18 @@ CHROME_CDP_URL=http://127.0.0.1:9222
 OBSIDIAN_VAULT_PATH=./vault
 OBSIDIAN_REST_URL=http://127.0.0.1:27123
 OBSIDIAN_REST_API_KEY=
+VOICE_GATEWAY_URL=http://127.0.0.1:8001
 ```
+
+## Provider-Agnostic LLM Router & Voice Bridge
+
+- **`src/llm-router.js`**: Canonical `LLMProvider` / `LLMRouter` over native Node.js 22 `fetch` supporting **Google Gemini (BYOK)**, **Anthropic (Claude `/v1/messages`)**, **xAI (Grok)**, **Groq**, and **Open-Source / Custom OpenAI-compatible** (keyless local Ollama/vLLM/LM Studio supported). Normalizes roles (`system`, `user`, `assistant`, `tool`), translates tool/MCP JSON schemas, falls back to structured JSON tool invocation when `capabilities.tools === false`, validates only the active provider's key, and propagates `AbortSignal` everywhere.
+- **`src/voice-bridge.js`**:
+  - `GET /api/voice/config` & `POST /api/voice/config`: Independent `llm`, `stt` (`auto|gemini|browser|groq|openai|custom`), and `tts` (`edge_tts|openai|cartesia|elevenlabs|deepgram`) configuration stored in `models.config.json`. Never leaks raw keys; `auto` resolves `gemini` if a Gemini BYOK key exists, otherwise zero-key `browser` STT (`requiresExtraKey: false`).
+  - `POST /api/voice/stt-transcribe`: Reuses EvoHarness's BYOK Gemini key for audio transcription (or optional explicit Groq/OpenAI/Custom Whisper).
+  - `POST /api/voice/chat-stream` & `POST /api/harness/stream`: Route through `LLMRouter` with SSE streaming and disconnect abort cleanup.
+  - `POST /api/memory/recall` (`<200ms` cached vault index) & `POST /api/memory/flush` (redacted timestamped session notes under `04-Telemetry/voice-sessions/`).
+  - `POST /api/harness/approval`: Resolves paused high-risk `tool_approval_req` actions from voice or UI.
 
 ### Chrome CDP Launch (`--remote-debugging-port=9222`)
 

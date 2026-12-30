@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { HarnessOrchestrator } from './orchestrator.js';
 import { ModelManager, UsageLimitsSchema } from './model-manager.js';
@@ -22,6 +22,62 @@ import {
 } from './skill-resolution-gate.js';
 import { readAuditLog, redactSecrets, redactSensitiveData, ROLE_TOOL_ALLOWLISTS } from './security.js';
 import { renderHtmlApp } from './ui-client.js';
+import {
+  handleApprovalResponse,
+  handleHarnessStream,
+  handleMemoryFlush,
+  handleMemoryRecall,
+  handleVoiceChatStream,
+  handleVoiceConfig,
+  handleVoiceConfigUpdate,
+  handleVoiceSttTranscribe,
+} from './voice-bridge.js';
+
+const UI_SERVER_SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
+const VOICE_STATIC_ASSETS = Object.freeze({
+  '/ui-voice.js': { file: 'ui-voice.js', contentType: 'text/javascript; charset=utf-8' },
+  '/voice-worklet.js': { file: 'voice-worklet.js', contentType: 'text/javascript; charset=utf-8' },
+  '/voice-styles.css': { file: 'voice-styles.css', contentType: 'text/css; charset=utf-8' },
+});
+
+function injectVoiceAssets(html) {
+  let out = html;
+  if (!out.includes('href="/voice-styles.css"')) {
+    out = out.replace('</head>', '  <link rel="stylesheet" href="/voice-styles.css">\n</head>');
+  }
+  if (!out.includes('src="/ui-voice.js"')) {
+    out = out.replace('</body>', '  <script type="module" src="/ui-voice.js"></script>\n</body>');
+  }
+  return out;
+}
+
+function getAllowedVoiceOrigins(serverPort) {
+  const origins = new Set([
+    'http://localhost:8001',
+    'http://127.0.0.1:8001',
+    `http://localhost:${serverPort}`,
+    `http://127.0.0.1:${serverPort}`,
+  ]);
+  if (process.env.VOICE_GATEWAY_URL) {
+    try {
+      origins.add(new URL(process.env.VOICE_GATEWAY_URL).origin);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return origins;
+}
+
+function applyVoiceCors(req, res, serverPort) {
+  const origin = req.headers?.origin;
+  if (!origin) return;
+  if (getAllowedVoiceOrigins(serverPort).has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
+}
 
 const RunRequestSchema = z.object({
   objective: z.string().trim().min(1, 'objective is required'),
@@ -531,9 +587,70 @@ export function createUiServer(options = {}) {
     try {
       const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
       const pathname = reqUrl.pathname;
+      const addr = server.address();
+      const activePort = typeof addr === 'object' && addr ? addr.port : port;
+
+      applyVoiceCors(req, res, activePort);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
 
       if (req.method === 'GET' && pathname === '/') {
-        return sendHtml(res, renderHtmlApp());
+        return sendHtml(res, injectVoiceAssets(renderHtmlApp()));
+      }
+
+      if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(VOICE_STATIC_ASSETS, pathname)) {
+        const asset = VOICE_STATIC_ASSETS[pathname];
+        const filePath = path.join(UI_SERVER_SRC_DIR, asset.file);
+        if (!fs.existsSync(filePath)) {
+          return respond(res, 404, { error: `Static asset not ready: ${asset.file}` });
+        }
+        const content = fs.readFileSync(filePath);
+        res.writeHead(200, {
+          'Content-Type': asset.contentType,
+          'Cache-Control': 'no-store',
+        });
+        res.end(content);
+        return;
+      }
+
+      // --- Real-Time Voice Bridge & Memory Endpoints ---
+      const voiceDeps = {
+        orchestrator,
+        modelManager,
+        pluginStore,
+        secretsVault,
+        marketplaceManager,
+        auditLogPath: orchestrator.auditLogPath,
+        port: activePort,
+        approvalTimeoutMs: options.approvalTimeoutMs,
+        fetchImpl: options.voiceFetchImpl || globalThis.fetch,
+      };
+      if (req.method === 'POST' && pathname === '/api/harness/stream') {
+        return await handleHarnessStream(req, res, voiceDeps);
+      }
+      if (req.method === 'POST' && pathname === '/api/harness/approval') {
+        return await handleApprovalResponse(req, res, voiceDeps);
+      }
+      if (req.method === 'POST' && pathname === '/api/memory/recall') {
+        return await handleMemoryRecall(req, res, voiceDeps);
+      }
+      if (req.method === 'POST' && pathname === '/api/memory/flush') {
+        return await handleMemoryFlush(req, res, voiceDeps);
+      }
+      if (req.method === 'GET' && pathname === '/api/voice/config') {
+        return await handleVoiceConfig(req, res, voiceDeps);
+      }
+      if (req.method === 'POST' && pathname === '/api/voice/config') {
+        return await handleVoiceConfigUpdate(req, res, voiceDeps);
+      }
+      if (req.method === 'POST' && pathname === '/api/voice/stt-transcribe') {
+        return await handleVoiceSttTranscribe(req, res, voiceDeps);
+      }
+      if (req.method === 'POST' && pathname === '/api/voice/chat-stream') {
+        return await handleVoiceChatStream(req, res, voiceDeps);
       }
 
       if (req.method === 'GET' && pathname === '/api/dashboard') {
@@ -996,14 +1113,24 @@ export function createUiServer(options = {}) {
           ) {
             // For general_qa when a default LLM key is configured, answer directly with that model (0 registry calls)
             if (intentResult.intent === INTENT_TYPES.GENERAL_QA && hasLlmKey && badge.defaultProvider) {
-              const providerToModel = {
-                google_gemini: 'gemini:gemini-4-neon',
-                xai: 'xai:grok-4.7',
-                openai: 'openai:gpt-6.2-sol',
-                anthropic: 'anthropic:claude-sonnet-5-6',
-                openrouter: 'openrouter:auto',
+              const vaultCfg = secretsVault.getLlmRuntimeConfig(badge.defaultProvider);
+              const prefixMap = {
+                google_gemini: 'gemini',
+                xai: 'xai',
+                openai: 'openai',
+                anthropic: 'anthropic',
+                openrouter: 'openrouter',
+                groq: 'groq',
+                mistral: 'mistral',
+                together: 'together',
+                fireworks: 'fireworks',
+                deepinfra: 'deepinfra',
+                huggingface: 'huggingface',
               };
-              const targetModelId = providerToModel[badge.defaultProvider];
+              const targetPrefix = prefixMap[badge.defaultProvider] || badge.defaultProvider;
+              const targetModelId = vaultCfg?.modelId
+                ? `${targetPrefix}:${vaultCfg.modelId}`
+                : null;
               if (targetModelId) {
                 const direct = await modelManager.chatWithModel({
                   modelId: targetModelId,

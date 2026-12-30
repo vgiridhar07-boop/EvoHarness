@@ -10,3 +10,8 @@ marketplace.installed.json
 plugins.config.json
 models.config.json
 skills/installed/
+voice_gateway/.venv/
+voice_gateway/.env
+__pycache__/
+.pytest_cache/
+*.pyc

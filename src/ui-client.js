@@ -2081,6 +2081,15 @@ export function renderHtmlApp() {
       <!-- SETTINGS VIEW -->
       <section id="view-settings" class="view">
         <div class="container">
+          <div class="card" style="margin-bottom:14px;padding:14px 16px;">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;">
+              <h2 style="margin:0;font-size:15px;">Voice &amp; Speech Pipeline (Independent LLM · STT · TTS)</h2>
+              <span class="evo-voice-cfg-pill" id="settings-voice-stack-badge">Loading…</span>
+            </div>
+            <div id="settings-voice-panel" class="evo-voice-cfg-panel">
+              <p class="muted" style="margin:0;">Loading voice pipeline settings…</p>
+            </div>
+          </div>
           <div class="grid">
             <div class="card">
               <h2>API &amp; LLM Keys</h2>
@@ -2183,7 +2192,14 @@ export function renderHtmlApp() {
                   <select id="profile-quick-select" aria-label="Select profile"></select>
                 </label>
               </div>
-              <button type="button" class="primary" id="chat-send-btn"><span class="nav-icon" data-icon="send"></span><span>Send</span></button>
+              <div class="evo-voice-composer-actions">
+                <button type="button" class="evo-voice-trigger-btn" id="voice-mode-btn" aria-label="Start live voice mode" data-tooltip="Live Voice Mode">
+                  <span class="evo-voice-live-dot" aria-hidden="true"></span>
+                  <svg class="evo-waveform-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h1"/><path d="M6 8v8"/><path d="M10 4v16"/><path d="M14 7v10"/><path d="M18 9v6"/><path d="M22 12h-1"/></svg>
+                  <span>Voice</span>
+                </button>
+                <button type="button" class="primary" id="chat-send-btn"><span class="nav-icon" data-icon="send"></span><span>Send</span></button>
+              </div>
             </div>
           </div>
         </div>
@@ -2484,9 +2500,15 @@ export function renderHtmlApp() {
       <div class="tab-bar">
         <button class="ghost active" id="keys-tab-llm-btn"><span class="nav-icon" data-icon="cpu"></span><span>LLM Providers</span></button>
         <button class="ghost" id="keys-tab-api-btn"><span class="nav-icon" data-icon="key"></span><span>Integration Keys</span></button>
+        <button class="ghost" id="keys-tab-voice-btn"><span class="nav-icon" data-icon="sliders"></span><span>Voice (STT &amp; TTS)</span></button>
       </div>
       <div id="keys-tab-llm">
         <ul class="list" id="vault-llm-list"></ul>
+      </div>
+      <div id="keys-tab-voice" style="display:none;">
+        <div id="keys-voice-panel" class="evo-voice-cfg-panel">
+          <p class="muted" style="margin:0;">Loading voice pipeline settings…</p>
+        </div>
       </div>
       <div id="keys-tab-api" style="display:none;">
         <div class="card" style="margin-bottom:12px;">
@@ -3153,16 +3175,22 @@ export function renderHtmlApp() {
     }
     function switchKeysTab(tab) {
       const isLlm = tab === 'llm';
+      const isApi = tab === 'api';
+      const isVoice = tab === 'voice';
       document.getElementById('keys-tab-llm').style.display = isLlm ? 'block' : 'none';
-      document.getElementById('keys-tab-api').style.display = isLlm ? 'none' : 'block';
+      document.getElementById('keys-tab-api').style.display = isApi ? 'block' : 'none';
+      document.getElementById('keys-tab-voice').style.display = isVoice ? 'block' : 'none';
       document.getElementById('keys-tab-llm-btn').classList.toggle('active', isLlm);
-      document.getElementById('keys-tab-api-btn').classList.toggle('active', !isLlm);
-      loadSecretsVault();
+      document.getElementById('keys-tab-api-btn').classList.toggle('active', isApi);
+      document.getElementById('keys-tab-voice-btn').classList.toggle('active', isVoice);
+      if (isVoice) loadVoiceConfigUi();
+      else loadSecretsVault();
     }
     document.getElementById('open-keys-btn').addEventListener('click', () => openKeysModal());
     document.getElementById('close-keys-btn').addEventListener('click', () => document.getElementById('keys-modal').classList.remove('open'));
     document.getElementById('keys-tab-llm-btn').addEventListener('click', () => switchKeysTab('llm'));
     document.getElementById('keys-tab-api-btn').addEventListener('click', () => switchKeysTab('api'));
+    document.getElementById('keys-tab-voice-btn').addEventListener('click', () => switchKeysTab('voice'));
     document.getElementById('close-detail-btn').addEventListener('click', () => document.getElementById('detail-modal').classList.remove('open'));
 
     async function loadSecretsVault() {
@@ -3812,6 +3840,15 @@ export function renderHtmlApp() {
       state.messages.push({ role: 'user', content: text });
       upsertCurrentChat();
       appendMessage('user', text, 'you');
+
+      // When Live Voice Mode is active, route typed chat directly over the voice WebSocket
+      if (window.EvoVoice && typeof window.EvoVoice.isActive === 'function' && window.EvoVoice.isActive()) {
+        window.EvoVoice.sendTextInput(text);
+        clearChatTimers();
+        setChatBusy(false);
+        return;
+      }
+
       const pendingBubble = appendLoadingMessage();
 
       try {
@@ -3899,6 +3936,189 @@ export function renderHtmlApp() {
         }
       }
     }
+
+    // Shared reactive conversation bridge for Live Voice Mode (src/ui-voice.js)
+    window.__evoChatBridge = {
+      getMessages() {
+        return state.messages;
+      },
+      upsertMessage(role, content, index, isInterim) {
+        const text = String(content || '');
+        if (typeof index === 'number' && index >= 0 && index < state.messages.length) {
+          state.messages[index].role = role;
+          state.messages[index].content = text;
+          if (!isInterim) upsertCurrentChat();
+          return index;
+        }
+        state.messages.push({ role, content: text });
+        if (!isInterim) upsertCurrentChat();
+        return state.messages.length - 1;
+      },
+      appendVoiceUserMessage(text, isFinal) {
+        const welcome = document.getElementById('chat-welcome');
+        if (welcome) welcome.style.display = 'none';
+        const thread = document.getElementById('chat-thread');
+        const wrap = el('div', 'msg user' + (isFinal ? '' : ' evo-interim'));
+        const bubble = el('div', 'msg-bubble', text);
+        wrap.appendChild(bubble);
+        thread.appendChild(wrap);
+        scrollChatToBottom(true);
+        updateScrollButton();
+        return wrap;
+      },
+      updateVoiceUserMessage(wrap, text, isFinal) {
+        if (!wrap) return;
+        wrap.classList.toggle('evo-interim', !isFinal);
+        const bubble = wrap.querySelector('.msg-bubble');
+        if (bubble) bubble.textContent = String(text || '');
+        scrollChatToBottom(true);
+      },
+      appendVoiceAssistantMessage(text, isFinal) {
+        const welcome = document.getElementById('chat-welcome');
+        if (welcome) welcome.style.display = 'none';
+        const thread = document.getElementById('chat-thread');
+        const wrap = el('div', 'msg assistant');
+        const bubble = el('div', 'msg-bubble');
+        const body = el('div', 'evo-voice-md-slot');
+        if (isFinal) {
+          body.appendChild(renderSafeMarkdown(text));
+        } else {
+          body.appendChild(el('span', 'chat-stream-text', text));
+        }
+        bubble.appendChild(body);
+        wrap.appendChild(bubble);
+        thread.appendChild(wrap);
+        scrollChatToBottom(true);
+        updateScrollButton();
+        return wrap;
+      },
+      updateVoiceAssistantMessage(wrap, text, isFinal) {
+        if (!wrap) return;
+        const slot = wrap.querySelector('.evo-voice-md-slot');
+        if (!slot) return;
+        slot.replaceChildren();
+        if (isFinal) {
+          slot.appendChild(renderSafeMarkdown(text));
+        } else {
+          slot.appendChild(el('span', 'chat-stream-text', text));
+        }
+        scrollChatToBottom(true);
+        updateScrollButton();
+      },
+      renderVoiceRichCard(card, targetWrap, existingNode) {
+        const cardType = String(card?.cardType || 'tool_status');
+        const title = String(card?.title || cardType);
+        const payload = card?.payload;
+
+        if (cardType === 'tool_status') {
+          const status = String(payload?.status || 'running').toLowerCase();
+          const label = String(payload?.summary || payload?.label || title);
+          const badge = existingNode || el('div', 'evo-rich-card-tool_status');
+          badge.className = 'evo-rich-card-tool_status ' + (status === 'done' || status === 'ok' ? 'is-done' : status === 'error' ? 'is-error' : 'is-running');
+          badge.textContent = label;
+          if (!existingNode) {
+            const parentBubble = targetWrap ? targetWrap.querySelector('.msg-bubble') : null;
+            if (parentBubble) {
+              parentBubble.appendChild(badge);
+            } else {
+              const thread = document.getElementById('chat-thread');
+              const welcome = document.getElementById('chat-welcome');
+              if (welcome) welcome.style.display = 'none';
+              const row = el('div', 'msg assistant');
+              const b = el('div', 'msg-bubble');
+              b.style.padding = '8px 12px';
+              b.appendChild(badge);
+              row.appendChild(b);
+              thread.appendChild(row);
+            }
+          }
+          scrollChatToBottom(true);
+          return badge;
+        }
+
+        const box = el('div', 'evo-rich-card evo-rich-card-' + cardType);
+        const head = el('div', 'evo-rich-card-head');
+        head.appendChild(el('span', '', title));
+        head.appendChild(el('span', 'evo-rich-card-type', cardType));
+        box.appendChild(head);
+
+        if (cardType === 'code') {
+          const pre = document.createElement('pre');
+          const codeText = typeof payload === 'string' ? payload : (payload?.code || JSON.stringify(payload, null, 2));
+          pre.appendChild(el('code', '', codeText));
+          box.appendChild(pre);
+        } else if (cardType === 'table') {
+          const body = el('div', 'evo-rich-card-body');
+          const rows = Array.isArray(payload?.rows) ? payload.rows : (Array.isArray(payload) ? payload : []);
+          const headers = Array.isArray(payload?.headers) ? payload.headers : (rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]) ? Object.keys(rows[0]) : []);
+          if (headers.length || rows.length) {
+            const table = document.createElement('table');
+            if (headers.length) {
+              const thead = document.createElement('thead');
+              const tr = document.createElement('tr');
+              for (const h of headers) tr.appendChild(el('th', '', String(h)));
+              thead.appendChild(tr);
+              table.appendChild(thead);
+            }
+            const tbody = document.createElement('tbody');
+            for (const r of rows) {
+              const tr = document.createElement('tr');
+              const vals = Array.isArray(r) ? r : headers.map((h) => r?.[h] ?? '');
+              for (const v of vals) tr.appendChild(el('td', '', String(v)));
+              tbody.appendChild(tr);
+            }
+            table.appendChild(tbody);
+            body.appendChild(table);
+          } else {
+            body.textContent = typeof payload === 'string' ? payload : JSON.stringify(payload);
+          }
+          box.appendChild(body);
+        } else if (cardType === 'link') {
+          const body = el('div', 'evo-rich-card-body');
+          const href = String(payload?.url || payload?.href || (typeof payload === 'string' ? payload : ''));
+          if (/^https?:\\/\\//i.test(href)) {
+            const a = el('a', '', String(payload?.label || title || href));
+            a.href = href;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            body.appendChild(a);
+          } else {
+            body.textContent = href || title;
+          }
+          box.appendChild(body);
+        } else {
+          const body = el('div', 'evo-rich-card-body');
+          body.textContent = typeof payload === 'string' ? payload : JSON.stringify(payload);
+          box.appendChild(body);
+        }
+
+        const parentBubble = targetWrap ? targetWrap.querySelector('.msg-bubble') : null;
+        if (parentBubble) {
+          parentBubble.appendChild(box);
+        } else {
+          const thread = document.getElementById('chat-thread');
+          const welcome = document.getElementById('chat-welcome');
+          if (welcome) welcome.style.display = 'none';
+          const row = el('div', 'msg assistant');
+          const b = el('div', 'msg-bubble');
+          b.appendChild(box);
+          row.appendChild(b);
+          thread.appendChild(row);
+        }
+        scrollChatToBottom(true);
+        return box;
+      },
+      openChatView() {
+        const navBtn = document.querySelector('#nav-tabs button[data-view="chat"]');
+        if (navBtn && !document.getElementById('view-chat')?.classList.contains('active')) {
+          navBtn.click();
+        }
+        scrollChatToBottom(false);
+      },
+      scrollToBottom(smooth) {
+        scrollChatToBottom(smooth !== false);
+      },
+    };
 
     // --- Marketplace ---
     document.getElementById('mkt-type-tabs').addEventListener('click', (e) => {
@@ -5865,6 +6085,280 @@ export function renderHtmlApp() {
       } catch {
         // Non-fatal UI load error
       }
+      loadVoiceConfigUi();
+    }
+
+    const VOICE_STT_OPTIONS = [
+      { value: 'auto', label: 'Auto (Gemini BYOK → Browser)' },
+      { value: 'gemini', label: 'Gemini Audio (BYOK)' },
+      { value: 'browser', label: 'Browser Speech (Zero-Key)' },
+      { value: 'groq', label: 'Groq Whisper (Optional Key)' },
+      { value: 'openai', label: 'OpenAI Whisper (Optional Key)' },
+      { value: 'custom', label: 'Custom /audio/transcriptions' },
+    ];
+
+    const VOICE_TTS_OPTIONS = [
+      { value: 'edge_tts', label: 'Edge TTS (Zero-Key Default)' },
+      { value: 'openai', label: 'OpenAI TTS (Optional Key)' },
+      { value: 'cartesia', label: 'Cartesia (Optional Key)' },
+      { value: 'elevenlabs', label: 'ElevenLabs (Optional Key)' },
+      { value: 'deepgram', label: 'Deepgram (Optional Key)' },
+    ];
+
+    const VOICE_LLM_SHORTCUTS = [
+      { id: 'google_gemini', label: 'Google Gemini (BYOK)' },
+      { id: 'anthropic', label: 'Anthropic Claude' },
+      { id: 'xai', label: 'xAI Grok' },
+      { id: 'groq', label: 'Groq' },
+      { id: 'custom_openai', label: 'Open-Source / Custom OpenAI-Compatible' },
+    ];
+
+    async function loadVoiceConfigUi() {
+      const settingsPanel = document.getElementById('settings-voice-panel');
+      const keysPanel = document.getElementById('keys-voice-panel');
+      if (!settingsPanel && !keysPanel) return;
+      try {
+        const res = await fetch('/api/voice/config', { cache: 'no-store' });
+        if (!res.ok) return;
+        const cfg = await res.json();
+        const badge = document.getElementById('settings-voice-stack-badge');
+        const sttRes = (cfg.stt && cfg.stt.resolvedProvider) || 'browser';
+        const ttsProv = (cfg.tts && cfg.tts.provider) || 'edge_tts';
+        if (badge) {
+          badge.textContent = 'STT: ' + sttRes + ' · TTS: ' + ttsProv;
+        }
+        if (settingsPanel) renderVoiceConfigPanel(settingsPanel, cfg, 'settings');
+        if (keysPanel) renderVoiceConfigPanel(keysPanel, cfg, 'keys');
+      } catch {
+        // Non-fatal UI load error
+      }
+    }
+
+    function renderVoiceConfigPanel(container, cfg, scope) {
+      container.replaceChildren();
+      const llm = cfg.llm || {};
+      const stt = cfg.stt || {};
+      const tts = cfg.tts || {};
+
+      // Section 1: LLM Provider & Model
+      const llmSec = el('div', 'evo-voice-cfg-section');
+      const llmHead = el('div', 'evo-voice-cfg-section-head');
+      llmHead.appendChild(el('span', 'evo-voice-cfg-section-title', 'LLM Provider & Model'));
+      const llmPill = el('span', 'evo-voice-cfg-pill', (llm.provider || cfg.active_provider || 'none') + (llm.hasKey ? ' · ready' : ' · unset'));
+      llmHead.appendChild(llmPill);
+      llmSec.appendChild(llmHead);
+
+      const llmGrid = el('div', 'evo-voice-cfg-grid');
+      const llmSelWrap = el('div', 'evo-voice-cfg-field');
+      const llmSelLbl = el('label', '', 'Active Model (Chat & Voice)');
+      llmSelLbl.setAttribute('for', scope + '-voice-llm-model');
+      const llmSel = document.createElement('select');
+      llmSel.id = scope + '-voice-llm-model';
+      const models = Array.isArray(state.models) && state.models.length ? state.models : [];
+      if (models.length) {
+        for (const m of models) {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = (m.name || m.id) + (m.provider ? ' (' + m.provider + ')' : '');
+          if (m.id === state.selectedModelId) opt.selected = true;
+          llmSel.appendChild(opt);
+        }
+      } else {
+        for (const p of VOICE_LLM_SHORTCUTS) {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.label;
+          if (p.id === (llm.provider || cfg.active_provider)) opt.selected = true;
+          llmSel.appendChild(opt);
+        }
+      }
+      llmSel.addEventListener('change', () => {
+        const mainSel = document.getElementById('model-select');
+        if (mainSel && Array.from(mainSel.options).some((o) => o.value === llmSel.value)) {
+          mainSel.value = llmSel.value;
+          mainSel.dispatchEvent(new Event('change'));
+        }
+      });
+      llmSelWrap.append(llmSelLbl, llmSel);
+      llmGrid.appendChild(llmSelWrap);
+
+      const llmBtnWrap = el('div', 'evo-voice-cfg-field');
+      llmBtnWrap.style.justifyContent = 'flex-end';
+      const openProvBtn = iconBtn('cpu', 'Configure Providers / Custom Open-Source', 'secondary', 14);
+      openProvBtn.addEventListener('click', () => {
+        document.getElementById('keys-modal').classList.remove('open');
+        activateView('models');
+      });
+      llmBtnWrap.appendChild(openProvBtn);
+      llmGrid.appendChild(llmBtnWrap);
+      llmSec.appendChild(llmGrid);
+      llmSec.appendChild(el('div', 'muted', 'Supports Gemini (BYOK), Anthropic Claude, xAI Grok, Groq, and Open-Source/Custom OpenAI-compatible endpoints (optional empty API key for Ollama/vLLM/LM Studio).'));
+      container.appendChild(llmSec);
+
+      // Section 2: STT Provider (Independent, Zero Extra Key)
+      const sttSec = el('div', 'evo-voice-cfg-section');
+      const sttHead = el('div', 'evo-voice-cfg-section-head');
+      sttHead.appendChild(el('span', 'evo-voice-cfg-section-title', 'Speech-to-Text (STT)'));
+      sttHead.appendChild(el('span', 'evo-voice-cfg-pill', 'Resolved: ' + (stt.resolvedProvider || 'browser')));
+      sttSec.appendChild(sttHead);
+
+      const sttGrid = el('div', 'evo-voice-cfg-grid');
+      const sttWrap = el('div', 'evo-voice-cfg-field');
+      const sttLbl = el('label', '', 'STT Provider');
+      sttLbl.setAttribute('for', scope + '-voice-stt-provider');
+      const sttSel = document.createElement('select');
+      sttSel.id = scope + '-voice-stt-provider';
+      for (const o of VOICE_STT_OPTIONS) {
+        const opt = document.createElement('option');
+        opt.value = o.value;
+        opt.textContent = o.label;
+        if (o.value === (stt.provider || 'auto')) opt.selected = true;
+        sttSel.appendChild(opt);
+      }
+      sttWrap.append(sttLbl, sttSel);
+
+      const langWrap = el('div', 'evo-voice-cfg-field');
+      const langLbl = el('label', '', 'STT Language');
+      langLbl.setAttribute('for', scope + '-voice-stt-lang');
+      const langInp = document.createElement('input');
+      langInp.id = scope + '-voice-stt-lang';
+      langInp.type = 'text';
+      langInp.value = stt.sttLanguage || 'en';
+      langInp.placeholder = 'en';
+      langWrap.append(langLbl, langInp);
+      sttGrid.append(sttWrap, langWrap);
+      sttSec.appendChild(sttGrid);
+
+      // Custom STT fields (visible only when custom selected)
+      const customGrid = el('div', 'evo-voice-cfg-grid');
+      customGrid.style.display = sttSel.value === 'custom' ? 'grid' : 'none';
+      const baseWrap = el('div', 'evo-voice-cfg-field');
+      const baseLbl = el('label', '', 'Custom STT Base URL');
+      baseLbl.setAttribute('for', scope + '-voice-stt-base');
+      const baseInp = document.createElement('input');
+      baseInp.id = scope + '-voice-stt-base';
+      baseInp.type = 'text';
+      baseInp.value = stt.sttBaseUrl || '';
+      baseInp.placeholder = 'http://127.0.0.1:8080/v1';
+      baseWrap.append(baseLbl, baseInp);
+
+      const smWrap = el('div', 'evo-voice-cfg-field');
+      const smLbl = el('label', '', 'Custom STT Model');
+      smLbl.setAttribute('for', scope + '-voice-stt-model');
+      const smInp = document.createElement('input');
+      smInp.id = scope + '-voice-stt-model';
+      smInp.type = 'text';
+      smInp.value = stt.sttModel || '';
+      smInp.placeholder = 'whisper-1';
+      smWrap.append(smLbl, smInp);
+      customGrid.append(baseWrap, smWrap);
+      sttSec.appendChild(customGrid);
+
+      const sttNote = el('div', 'evo-voice-cfg-note', '');
+      const syncSttNote = () => {
+        const v = sttSel.value;
+        customGrid.style.display = v === 'custom' ? 'grid' : 'none';
+        if (v === 'auto' || v === 'gemini' || v === 'browser') {
+          sttNote.className = 'evo-voice-cfg-note';
+          sttNote.textContent = v === 'gemini'
+            ? (stt.hasGeminiKey ? 'Uses your existing Gemini BYOK key — zero extra STT key needed.' : 'No Gemini key found; add one in LLM Providers or use Auto/Browser STT.')
+            : 'Zero extra STT key required — auto-uses Gemini BYOK if set, otherwise Browser Web Speech API.';
+        } else {
+          sttNote.className = 'evo-voice-cfg-note is-warn';
+          sttNote.textContent = 'Optional external STT selected — requires that provider key or endpoint to be configured.';
+        }
+      };
+      sttSel.addEventListener('change', syncSttNote);
+      syncSttNote();
+      sttSec.appendChild(sttNote);
+      container.appendChild(sttSec);
+
+      // Section 3: TTS Provider (Edge TTS Zero-Key Default)
+      const ttsSec = el('div', 'evo-voice-cfg-section');
+      const ttsHead = el('div', 'evo-voice-cfg-section-head');
+      ttsHead.appendChild(el('span', 'evo-voice-cfg-section-title', 'Text-to-Speech (TTS)'));
+      ttsHead.appendChild(el('span', 'evo-voice-cfg-pill', (tts.provider === 'edge_tts' || !tts.provider) ? 'Zero-Key Default' : tts.provider));
+      ttsSec.appendChild(ttsHead);
+
+      const ttsGrid = el('div', 'evo-voice-cfg-grid');
+      const ttsWrap = el('div', 'evo-voice-cfg-field');
+      const ttsLbl = el('label', '', 'TTS Provider');
+      ttsLbl.setAttribute('for', scope + '-voice-tts-provider');
+      const ttsSel = document.createElement('select');
+      ttsSel.id = scope + '-voice-tts-provider';
+      for (const o of VOICE_TTS_OPTIONS) {
+        const opt = document.createElement('option');
+        opt.value = o.value;
+        opt.textContent = o.label;
+        if (o.value === (tts.provider || 'edge_tts')) opt.selected = true;
+        ttsSel.appendChild(opt);
+      }
+      ttsWrap.append(ttsLbl, ttsSel);
+
+      const voiceWrap = el('div', 'evo-voice-cfg-field');
+      const voiceLbl = el('label', '', 'TTS Voice Override (optional)');
+      voiceLbl.setAttribute('for', scope + '-voice-tts-voice');
+      const voiceInp = document.createElement('input');
+      voiceInp.id = scope + '-voice-tts-voice';
+      voiceInp.type = 'text';
+      voiceInp.value = tts.ttsVoice || '';
+      voiceInp.placeholder = 'Default tone preset voice';
+      voiceWrap.append(voiceLbl, voiceInp);
+      ttsGrid.append(ttsWrap, voiceWrap);
+      ttsSec.appendChild(ttsGrid);
+      container.appendChild(ttsSec);
+
+      // Save Action Row
+      const actionRow = el('div', 'row');
+      actionRow.style.gap = '10px';
+      const saveBtn = iconBtn('save', 'Save Voice Pipeline', 'primary', 14);
+      const statusMsg = el('span', 'muted', '');
+      saveBtn.addEventListener('click', async () => {
+        saveBtn.disabled = true;
+        statusMsg.textContent = 'Saving…';
+        try {
+          const payload = {
+            sttProvider: sttSel.value,
+            sttBaseUrl: baseInp.value.trim(),
+            sttModel: smInp.value.trim(),
+            sttLanguage: langInp.value.trim() || 'en',
+            ttsProvider: ttsSel.value,
+            ttsVoice: voiceInp.value.trim(),
+          };
+          const res = await fetch('/api/voice/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const saved = await res.json();
+          if (!res.ok) {
+            statusMsg.textContent = saved.error || 'Failed to save voice settings.';
+            return;
+          }
+          if (window.EvoVoice && typeof window.EvoVoice.applyVoiceConfig === 'function') {
+            window.EvoVoice.applyVoiceConfig({
+              sttProvider: saved.stt?.provider || payload.sttProvider,
+              resolvedProvider: saved.stt?.resolvedProvider,
+              sttBaseUrl: saved.stt?.sttBaseUrl ?? payload.sttBaseUrl,
+              sttModel: saved.stt?.sttModel ?? payload.sttModel,
+              sttLanguage: saved.stt?.sttLanguage || payload.sttLanguage,
+              hasGeminiKey: saved.stt?.hasGeminiKey,
+              ttsProvider: saved.tts?.provider || payload.ttsProvider,
+              ttsVoice: saved.tts?.ttsVoice ?? payload.ttsVoice,
+              llmProvider: saved.llm?.provider,
+              llmModel: saved.llm?.model,
+            });
+          }
+          statusMsg.textContent = 'Saved (' + ((saved.stt && saved.stt.resolvedProvider) || 'browser') + ' STT · ' + ((saved.tts && saved.tts.provider) || 'edge_tts') + ' TTS)';
+          loadVoiceConfigUi();
+        } catch (err) {
+          statusMsg.textContent = String(err?.message || err);
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+      actionRow.append(saveBtn, statusMsg);
+      container.appendChild(actionRow);
     }
 
     // Global Search (Ctrl + K)
@@ -6508,7 +7002,7 @@ export function renderHtmlApp() {
     document.getElementById('prof-new-btn').addEventListener('click', () => openProfileModal(null));
 
     loadChatHistory();
-    Promise.all([loadDashboard(), loadProvidersOverview(), loadProfiles(), loadModels(false), loadUsage(), loadPlugins(), loadStatus(), loadSecretsVault(), loadInstalledCount()]);
+    Promise.all([loadDashboard(), loadProvidersOverview(), loadProfiles(), loadModels(false), loadUsage(), loadPlugins(), loadStatus(), loadSecretsVault(), loadInstalledCount(), loadVoiceConfigUi()]);
     const initialRoute = parseHashRoute();
     if (initialRoute.view !== 'dashboard' || Object.keys(initialRoute.opts).length > 0) {
       activateView(initialRoute.view, { ...initialRoute.opts, skipHash: true });

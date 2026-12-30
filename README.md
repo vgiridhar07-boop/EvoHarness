@@ -19,6 +19,32 @@ EvoHarness was built using Google's evolving-agent workflow for self-improving A
 - Optional: **Google Chrome / Chromium** (for CDP browser attachment on port `9222`)
 - Optional: **Obsidian** with the **Local REST API** plugin (falls back automatically to `./vault` on the filesystem)
 
+## Provider-Agnostic LLM, Independent STT & TTS (Voice Agent)
+
+EvoHarness uses a canonical `LLMRouter` (`src/llm-router.js`) over native Node.js 22 `fetch` with zero mandatory provider lock-in and decoupled voice pipelines:
+
+- **5 First-Class LLM Providers** (hot-switchable anytime via API & LLM Keys UI or profiles):
+  1. **Google Gemini (BYOK)** — first-class option, never required globally.
+  2. **Anthropic (Claude)** — native `/v1/messages` REST adapter (top-level `system`, alternating-turn merging, `tool_use`/`tool_result` translation).
+  3. **xAI (Grok)** — OpenAI-compatible (`https://api.x.ai/v1`).
+  4. **Groq** — OpenAI-compatible (`https://api.groq.com/openai/v1`).
+  5. **Open-Source / Custom OpenAI-Compatible** — editable `baseUrl` / `model` with optional empty API key for Ollama, vLLM, LM Studio, OpenRouter, Together, Fireworks, and DeepSeek.
+- **Zero Extra STT Key Guarantee**: Voice STT is independent of the active LLM.
+  - `auto` _(default)_: uses **Gemini Audio (BYOK)** automatically if a Gemini key is configured in EvoHarness's vault/env (even while chatting with Claude, Grok, Groq, or Open-Source), otherwise falls back seamlessly to **Browser Web Speech API** (zero-key).
+  - Optional `groq`, `openai`, or `custom` (`/audio/transcriptions`) Whisper endpoints are only used when explicitly selected.
+- **Zero-Key TTS Default**: **Edge TTS** (`edge_tts`) streams neural audio with tone presets (`calm_studio`, `crisp_assistant`, `energetic_partner`, `deep_analytical`) and `<50ms` barge-in cutoff across every LLM/STT combination.
+
+Start both servers for full live voice:
+
+```bash
+# Terminal 1: EvoHarness Node.js UI & Bridge (http://127.0.0.1:3456)
+node src/ui-server.js
+
+# Terminal 2: FastAPI Streaming Voice Gateway (http://127.0.0.1:8001)
+cd voice_gateway
+.\.venv\Scripts\uvicorn.exe voice_gateway:app --host 0.0.0.0 --port 8001
+```
+
 ## Installation & `.env` Setup
 
 ```bash
@@ -26,7 +52,7 @@ npm install
 cp .env.example .env
 ```
 
-`.env.example` defines the 7 supported environment variables:
+`.env.example` defines the core environment variables (all LLM/STT keys are optional — configure BYOK keys in the UI encrypted vault or use Browser STT + Edge TTS + local Ollama with zero keys):
 
 | Variable | Default / Example | Purpose |
 | --- | --- | --- |
@@ -37,6 +63,7 @@ cp .env.example .env
 | `OBSIDIAN_VAULT_PATH` | `./vault` | Local filesystem vault root (also used as fallback when REST is unavailable) |
 | `OBSIDIAN_REST_URL` | `http://127.0.0.1:27123` | Obsidian Local REST API base URL |
 | `OBSIDIAN_REST_API_KEY` | _(empty)_ | Bearer token for Obsidian Local REST API |
+| `VOICE_GATEWAY_URL` | `http://127.0.0.1:8001` | FastAPI streaming voice gateway base URL |
 
 ## Chrome CDP Launch (`--remote-debugging-port=9222`)
 

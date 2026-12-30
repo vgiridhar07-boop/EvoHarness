@@ -140,6 +140,27 @@ export const ModelOverrideSchema = z.object({
   hidden: z.boolean().optional(),
 });
 
+export const STT_PROVIDERS = Object.freeze(['auto', 'gemini', 'browser', 'groq', 'openai', 'custom']);
+export const TTS_PROVIDERS = Object.freeze(['edge_tts', 'openai', 'cartesia', 'elevenlabs', 'deepgram']);
+
+export const VoiceConfigSchema = z.object({
+  sttProvider: z.enum(STT_PROVIDERS).default('auto'),
+  sttBaseUrl: z.string().trim().max(300).default(''),
+  sttModel: z.string().trim().max(160).default(''),
+  sttLanguage: z.string().trim().min(1).max(20).default('en'),
+  ttsProvider: z.enum(TTS_PROVIDERS).default('edge_tts'),
+  ttsVoice: z.string().trim().max(160).default(''),
+});
+
+export const DEFAULT_VOICE_CONFIG = Object.freeze({
+  sttProvider: 'auto',
+  sttBaseUrl: '',
+  sttModel: '',
+  sttLanguage: 'en',
+  ttsProvider: 'edge_tts',
+  ttsVoice: '',
+});
+
 /**
  * Normalizes a chat completions URL from a provider base URL.
  */

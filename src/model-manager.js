@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { LLM_PROVIDERS } from './secrets-vault.js';
 import {
+  DEFAULT_VOICE_CONFIG,
   formatProviderHttpError,
   ModelOverrideSchema,
   ModelProfileInputSchema,
@@ -11,6 +12,7 @@ import {
   PROVIDER_CATEGORIES,
   resolveChatEndpoint,
   STARTER_MODEL_CATALOG,
+  VoiceConfigSchema,
 } from './provider-catalog.js';
 import { logAuditEvent, redactSecrets } from './security.js';
 
@@ -183,9 +185,11 @@ export class ModelManager {
         modelOverrides: {},
         profiles: [],
         activeProfileId: null,
+        voiceConfig: { ...DEFAULT_VOICE_CONFIG },
       };
     }
     const raw = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
+    const parsedVoice = VoiceConfigSchema.safeParse(raw.voiceConfig || {});
     return {
       limits: UsageLimitsSchema.parse(raw.limits ?? {}),
       customModels: Array.isArray(raw.customModels) ? raw.customModels : [],
@@ -193,7 +197,48 @@ export class ModelManager {
       modelOverrides: raw.modelOverrides && typeof raw.modelOverrides === 'object' ? raw.modelOverrides : {},
       profiles: Array.isArray(raw.profiles) ? raw.profiles : [],
       activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : null,
+      voiceConfig: parsedVoice.success ? parsedVoice.data : { ...DEFAULT_VOICE_CONFIG },
     };
+  }
+
+  getVoiceConfig() {
+    return this.#readConfig().voiceConfig;
+  }
+
+  updateVoiceConfig(patch = {}) {
+    const config = this.#readConfig();
+    const normalized = {
+      ...config.voiceConfig,
+      ...(patch.sttProvider !== undefined || patch.stt_provider !== undefined
+        ? { sttProvider: patch.sttProvider ?? patch.stt_provider }
+        : {}),
+      ...(patch.sttBaseUrl !== undefined || patch.stt_base_url !== undefined
+        ? { sttBaseUrl: patch.sttBaseUrl ?? patch.stt_base_url }
+        : {}),
+      ...(patch.sttModel !== undefined || patch.stt_model !== undefined
+        ? { sttModel: patch.sttModel ?? patch.stt_model }
+        : {}),
+      ...(patch.sttLanguage !== undefined || patch.stt_language !== undefined
+        ? { sttLanguage: patch.sttLanguage ?? patch.stt_language }
+        : {}),
+      ...(patch.ttsProvider !== undefined || patch.tts_provider !== undefined
+        ? { ttsProvider: patch.ttsProvider ?? patch.tts_provider }
+        : {}),
+      ...(patch.ttsVoice !== undefined || patch.tts_voice !== undefined
+        ? { ttsVoice: patch.ttsVoice ?? patch.tts_voice }
+        : {}),
+    };
+    config.voiceConfig = VoiceConfigSchema.parse(normalized);
+    this.#writeConfig(config);
+    logAuditEvent(
+      {
+        eventType: 'voice_config_updated',
+        sttProvider: config.voiceConfig.sttProvider,
+        ttsProvider: config.voiceConfig.ttsProvider,
+      },
+      this.auditLogPath
+    );
+    return config.voiceConfig;
   }
 
   #writeConfig(config) {
