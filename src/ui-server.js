@@ -78,6 +78,22 @@ function sendHtml(res, html) {
 }
 
 async function readJsonBody(req, maxBytes = 131072) {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === 'string') {
+      const trimmed = req.body.trim();
+      if (!trimmed) return {};
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        const err = new Error('Invalid JSON body');
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      return req.body;
+    }
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -503,7 +519,7 @@ export function createUiServer(options = {}) {
     };
   };
 
-  const server = http.createServer(async (req, res) => {
+  const requestHandler = async (req, res) => {
     try {
       const reqUrl = new URL(req.url || '/', `http://${host}:${port}`);
       const pathname = reqUrl.pathname;
@@ -1522,10 +1538,13 @@ export function createUiServer(options = {}) {
       const code = err?.statusCode || 500;
       return respond(res, code, { error: err?.message || 'Internal server error' });
     }
-  });
+  };
+
+  const server = http.createServer(requestHandler);
 
   return {
     server,
+    handleRequest: requestHandler,
     orchestrator,
     modelManager,
     pluginStore,
