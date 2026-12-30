@@ -1,34 +1,39 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_PONYTAIL_ROOT = 'C:\\Users\\vgiri\\.gemini\\config\\skills';
-export const DEFAULT_PONYTAIL_REPO_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/ponytail/skills'
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_BUILTIN_SKILLS_DIR = path.resolve(MODULE_DIR, 'skills', 'builtin');
+
+export const DEFAULT_PONYTAIL_ROOT = '';
+export const DEFAULT_PONYTAIL_REPO_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'ponytail'
 );
-export const DEFAULT_OBSIDIAN_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/obsidian-skills/plugins/obsidian/skills'
+export const DEFAULT_OBSIDIAN_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'obsidian'
 );
-export const DEFAULT_SUPERPOWERS_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/superpowers/skills'
+export const DEFAULT_SUPERPOWERS_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'superpowers'
 );
-export const DEFAULT_KARPATHY_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/andrej-karpathy-skills/skills'
+export const DEFAULT_KARPATHY_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'karpathy'
 );
-export const DEFAULT_UNTANGLE_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/untangle-codebase'
+export const DEFAULT_UNTANGLE_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'untangle',
+  'untangle-codebase'
 );
-export const DEFAULT_LIFEOS_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/LifeOS/LifeOS/install/skills'
+export const DEFAULT_LIFEOS_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'lifeos'
 );
-export const DEFAULT_VERCEL_SKILLS_DIR = path.resolve(
-  process.cwd(),
-  'references/vercel-skills/skills'
+export const DEFAULT_VERCEL_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'vercel-skills'
 );
 
 /**

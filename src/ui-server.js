@@ -186,11 +186,19 @@ function listCandidates(candidatesRoot) {
 function buildSystemPrompt(pluginStore, activeSkillIds, localInventory = []) {
   const { inbuilt, installed } = pluginStore.listPluginsAndSkills();
   const enabledInstalled = installed.filter((s) => s.enabled);
+  const explicitSet = new Set(Array.isArray(activeSkillIds) ? activeSkillIds : []);
   const allActive = [...inbuilt, ...enabledInstalled].filter(
-    (s) => !activeSkillIds || activeSkillIds.length === 0 || activeSkillIds.includes(s.id) || s.inbuilt
+    (s) => explicitSet.size === 0 ? s.inbuilt : (explicitSet.has(s.id) || s.id === 'harness-core-instructions')
   );
   const skillsText = allActive
-    .map((s) => `[Skill: ${s.name}${s.inbuilt ? ' (INBUILT)' : ''}]\n${s.instructions || s.description || ''}`)
+    .map((s) => {
+      let body = s.instructions || s.description || '';
+      if (explicitSet.has(s.id) && !s.instructions && typeof pluginStore.getSkillDetail === 'function') {
+        const detail = pluginStore.getSkillDetail(s.id);
+        if (detail?.instructions) body = detail.instructions.slice(0, 6000);
+      }
+      return `[Skill: ${s.name}${s.inbuilt ? ' (INBUILT)' : ''}]\n${body}`;
+    })
     .join('\n\n');
   const policyBlock = buildSkillResolutionPromptBlock(localInventory);
   return `${policyBlock}\n\n${skillsText}`;
@@ -1328,6 +1336,14 @@ export function createUiServer(options = {}) {
 
       if (req.method === 'GET' && pathname === '/api/plugins') {
         return respond(res, 200, pluginStore.listPluginsAndSkills());
+      }
+
+      if (req.method === 'GET' && pathname === '/api/plugins/skill') {
+        const id = (reqUrl.searchParams.get('id') || '').trim();
+        if (!id) return respond(res, 400, { error: 'Query parameter "id" is required' });
+        const detail = pluginStore.getSkillDetail(id);
+        if (!detail) return respond(res, 404, { error: `Skill "${id}" not found` });
+        return respond(res, 200, { skill: detail });
       }
 
       if (req.method === 'GET' && pathname === '/api/plugins/browse') {

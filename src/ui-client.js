@@ -4516,7 +4516,10 @@ export function renderHtmlApp() {
       statusLine.textContent = filtered.length + ' of ' + all.length + ' skill(s)';
       grid.replaceChildren();
       for (const s of filtered) {
-        const card = el('div', 'mkt-card');
+        const card = el('button', 'mkt-card dash-interactive');
+        card.type = 'button';
+        card.style.width = '100%';
+        card.setAttribute('aria-label', 'Inspect skill ' + s.name + ' (' + (s.source || 'custom') + ')');
         const head = el('div', 'mkt-card-head');
         const icon = el('div', 'mkt-icon');
         icon.appendChild(createSvgIcon(pickFallbackSvg(s), 18));
@@ -4537,10 +4540,67 @@ export function renderHtmlApp() {
         if (s.path) {
           card.appendChild(el('div', 'skill-card-path', s.path));
         }
+        card.addEventListener('click', () => openSkillDetailModal(s.id || s.name));
         grid.appendChild(card);
       }
       if (!filtered.length) {
         grid.appendChild(el('div', 'muted', 'No matching skills found.'));
+      }
+    }
+
+    async function openSkillDetailModal(skillId) {
+      document.getElementById('detail-modal-title').textContent = 'Skill: ' + skillId;
+      const body = document.getElementById('detail-modal-body');
+      body.replaceChildren();
+      body.appendChild(el('div', 'muted', 'Loading skill instructions…'));
+      document.getElementById('detail-modal').classList.add('open');
+      try {
+        const res = await fetch('/api/plugins/skill?id=' + encodeURIComponent(skillId));
+        const data = await res.json();
+        body.replaceChildren();
+        if (!res.ok || !data.skill) {
+          body.appendChild(el('div', 'muted', data.error || 'Failed to load skill.'));
+          return;
+        }
+        const sk = data.skill;
+        document.getElementById('detail-modal-title').textContent = sk.name;
+        const head = el('div', 'row');
+        head.style.gap = '6px';
+        head.style.marginBottom = '10px';
+        head.appendChild(el('span', 'badge accent', sk.inbuilt ? 'INBUILT' : 'INSTALLED'));
+        head.appendChild(el('span', 'badge', sk.source || 'custom'));
+        for (const cap of (sk.capabilities || []).slice(0, 6)) {
+          head.appendChild(el('span', 'badge', cap));
+        }
+        body.appendChild(head);
+        if (sk.description) body.appendChild(el('p', 'muted', sk.description));
+        if (sk.path) body.appendChild(el('div', 'skill-card-path', sk.path));
+        const pre = el('pre', '', sk.instructions || 'No instructions found.');
+        pre.style.maxHeight = '320px';
+        pre.style.overflow = 'auto';
+        pre.style.marginTop = '10px';
+        body.appendChild(pre);
+
+        const acts = el('div', 'row');
+        acts.style.marginTop = '12px';
+        acts.style.gap = '8px';
+        const useBtn = el('button', 'primary', 'Use in Chat');
+        useBtn.type = 'button';
+        useBtn.addEventListener('click', () => {
+          document.getElementById('detail-modal').classList.remove('open');
+          activateView('chat');
+          const inp = document.getElementById('chat-input');
+          if (inp) {
+            inp.value = 'Using the inbuilt skill "' + sk.name + '", ';
+            inp.focus();
+          }
+          showToast('Skill "' + sk.name + '" ready in Chat.');
+        });
+        acts.appendChild(useBtn);
+        body.appendChild(acts);
+      } catch (err) {
+        body.replaceChildren();
+        body.appendChild(el('div', 'muted', String(err?.message || err)));
       }
     }
 

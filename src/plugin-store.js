@@ -159,6 +159,15 @@ export class PluginStore {
 
   listPluginsAndSkills() {
     const registry = this.registryFactory().loadAll();
+    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+    const toPortablePath = (p) => {
+      if (!p) return null;
+      const abs = path.resolve(p);
+      if (abs.startsWith(repoRoot + path.sep)) {
+        return path.relative(repoRoot, abs).replace(/\\/g, '/');
+      }
+      return path.basename(abs);
+    };
     const inbuilt = [
       HARNESS_CORE_INSTRUCTIONS_SKILL,
       ...registry
@@ -174,7 +183,7 @@ export class PluginStore {
             entry.source === 'vercel-skills'
         )
         .map((entry) => ({
-          id: entry.id,
+          id: entry.id || entry.name,
           name: entry.name,
           source: entry.source,
           category: entry.source,
@@ -182,7 +191,7 @@ export class PluginStore {
           enabled: true,
           description: entry.description || '',
           capabilities: entry.capabilities || [],
-          path: entry.path || null,
+          path: toPortablePath(entry.path),
         })),
     ];
 
@@ -193,6 +202,64 @@ export class PluginStore {
     }));
 
     return { inbuilt, installed };
+  }
+
+  getSkillDetail(id) {
+    if (!id || typeof id !== 'string') return null;
+    const key = id.trim();
+    if (key === HARNESS_CORE_INSTRUCTIONS_SKILL.id || key === HARNESS_CORE_INSTRUCTIONS_SKILL.name) {
+      return { ...HARNESS_CORE_INSTRUCTIONS_SKILL };
+    }
+    const registry = this.registryFactory().loadAll();
+    const entry = registry.get(key) || registry.list().find((e) => e.id === key || e.name === key);
+    if (entry && entry.kind === 'skill') {
+      let instructions = '';
+      if (entry.path && fs.existsSync(entry.path)) {
+        try {
+          const raw = fs.readFileSync(entry.path, 'utf8');
+          instructions = parseSkillFrontmatter(raw).body.trim();
+        } catch {
+          instructions = entry.description || '';
+        }
+      }
+      const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+      const abs = entry.path ? path.resolve(entry.path) : '';
+      const portablePath = abs && abs.startsWith(repoRoot + path.sep)
+        ? path.relative(repoRoot, abs).replace(/\\/g, '/')
+        : (abs ? path.basename(abs) : null);
+      return {
+        id: entry.id || entry.name,
+        name: entry.name,
+        source: entry.source,
+        category: entry.source,
+        inbuilt: true,
+        enabled: true,
+        description: entry.description || '',
+        capabilities: entry.capabilities || [],
+        path: portablePath,
+        instructions: instructions || entry.description || '',
+      };
+    }
+
+    const config = this.#readConfig();
+    const inst = config.installed.find((s) => s.id === key || s.name === key);
+    if (inst) {
+      let instructions = '';
+      const abs = inst.skillPath ? path.resolve(inst.skillPath) : '';
+      if (abs && fs.existsSync(abs)) {
+        try {
+          instructions = parseSkillFrontmatter(fs.readFileSync(abs, 'utf8')).body.trim();
+        } catch {
+          instructions = inst.description || '';
+        }
+      }
+      return {
+        ...inst,
+        inbuilt: false,
+        instructions: instructions || inst.description || '',
+      };
+    }
+    return null;
   }
 
   #scanReferences(query = '', limit = 50) {
