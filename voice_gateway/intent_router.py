@@ -25,7 +25,7 @@ _FAST_CHAT_PATTERNS = re.compile(
 
 _HARNESS_ACTION_SIGNALS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("obsidian", re.compile(r"\b(?:obsidian|vault|second\s+brain|my\s+notes?|check\s+.*notes?|save\s+.*note)\b", re.I)),
-    ("web_research", re.compile(r"\b(?:search\s+(?:the\s+web|online|google|for)|research|look\s+up|firecrawl|scrape|crawl|latest\s+news|current\s+price|weather\s+in)\b", re.I)),
+    ("web_research", re.compile(r"\b(?:search\s+(?:the\s+web|online|google|browser|for)|research|look\s+up|find\s+(?:online|out)|firecrawl|scrape|crawl|live\s+(?:data|info|news|price|score|weather|rate)|latest\s+(?:news|headlines?|price|score|release|version)|breaking\s+news|current\s+(?:weather|temperature|price|rate|score|news|events?)|today'?s\s+(?:news|weather|price|rate|score)|weather\s+(?:in|at|for)|temperature\s+(?:in|at|for)|(?:bitcoin|btc|ethereum|eth|solana|sol|crypto)\s*(?:price|rate|today)?|stock\s+price|share\s+price|exchange\s+rate|\b(?:usd|eur|gbp|inr|jpy)\s+(?:to|in|into)\s+(?:usd|eur|gbp|inr|jpy)|who\s+won|match\s+score|right\s+now)\b", re.I)),
     ("browser", re.compile(r"\b(?:browse|browser|playwright|open\s+(?:the\s+)?(?:site|website|page|url|tab)|navigate\s+to|click\s+on|screenshot|https?://)\b", re.I)),
     ("filesystem", re.compile(r"\b(?:read|write|create|edit|modify|update|delete|remove|list|find|open|inspect|overwrite)\s+(?:(?:the|my|a|an)\s+)?(?:[a-z0-9._-]+\s+){0,3}(?:file|folder|dir(?:ectory)?|codebase|repo(?:sitory)?|script|config|log)s?\b", re.I)),
     ("code_exec", re.compile(r"\b(?:run\s+(?:the\s+)?(?:tests?|build|script|command|npm|pytest|git|python|node)|execute|shell|terminal|deploy|commit|push|pull\s+request|fix\s+the\s+bug)\b", re.I)),

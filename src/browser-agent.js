@@ -192,6 +192,242 @@ export function parseDuckDuckGoResults(html = '', limit = 8) {
   return results;
 }
 
+const WEATHER_CODE_LABELS = Object.freeze({
+  0: 'clear sky',
+  1: 'mainly clear',
+  2: 'partly cloudy',
+  3: 'overcast',
+  45: 'foggy',
+  48: 'rime fog',
+  51: 'light drizzle',
+  53: 'moderate drizzle',
+  55: 'dense drizzle',
+  61: 'light rain',
+  63: 'moderate rain',
+  65: 'heavy rain',
+  71: 'light snow',
+  73: 'moderate snow',
+  75: 'heavy snow',
+  80: 'rain showers',
+  81: 'moderate rain showers',
+  82: 'heavy rain showers',
+  95: 'thunderstorm',
+  96: 'thunderstorm with hail',
+  99: 'severe thunderstorm with hail',
+});
+
+const CRYPTO_ALIASES = Object.freeze({
+  bitcoin: { id: 'bitcoin', name: 'Bitcoin', symbol: 'BTC' },
+  btc: { id: 'bitcoin', name: 'Bitcoin', symbol: 'BTC' },
+  ethereum: { id: 'ethereum', name: 'Ethereum', symbol: 'ETH' },
+  eth: { id: 'ethereum', name: 'Ethereum', symbol: 'ETH' },
+  solana: { id: 'solana', name: 'Solana', symbol: 'SOL' },
+  sol: { id: 'solana', name: 'Solana', symbol: 'SOL' },
+  dogecoin: { id: 'dogecoin', name: 'Dogecoin', symbol: 'DOGE' },
+  doge: { id: 'dogecoin', name: 'Dogecoin', symbol: 'DOGE' },
+  ripple: { id: 'ripple', name: 'XRP', symbol: 'XRP' },
+  xrp: { id: 'ripple', name: 'XRP', symbol: 'XRP' },
+  cardano: { id: 'cardano', name: 'Cardano', symbol: 'ADA' },
+  ada: { id: 'cardano', name: 'Cardano', symbol: 'ADA' },
+  litecoin: { id: 'litecoin', name: 'Litecoin', symbol: 'LTC' },
+  ltc: { id: 'litecoin', name: 'Litecoin', symbol: 'LTC' },
+  bnb: { id: 'binancecoin', name: 'BNB', symbol: 'BNB' },
+});
+
+const STOCK_ALIASES = Object.freeze({
+  apple: 'AAPL',
+  aapl: 'AAPL',
+  google: 'GOOGL',
+  alphabet: 'GOOGL',
+  googl: 'GOOGL',
+  microsoft: 'MSFT',
+  msft: 'MSFT',
+  nvidia: 'NVDA',
+  nvda: 'NVDA',
+  tesla: 'TSLA',
+  tsla: 'TSLA',
+  amazon: 'AMZN',
+  amzn: 'AMZN',
+  meta: 'META',
+  netflix: 'NFLX',
+  nflx: 'NFLX',
+  amd: 'AMD',
+  intel: 'INTC',
+  intc: 'INTC',
+  spy: 'SPY',
+  qqq: 'QQQ',
+  sensex: '^BSESN',
+  nifty: '^NSEI',
+});
+
+const CURRENCY_CODES = new Set([
+  'USD', 'EUR', 'GBP', 'INR', 'JPY', 'CNY', 'CAD', 'AUD', 'CHF', 'SGD', 'AED', 'HKD', 'KRW', 'NZD', 'BRL', 'MXN', 'ZAR', 'SAR',
+]);
+
+const CURRENCY_WORDS = Object.freeze({
+  dollar: 'USD', dollars: 'USD', usd: 'USD',
+  euro: 'EUR', euros: 'EUR', eur: 'EUR',
+  pound: 'GBP', pounds: 'GBP', gbp: 'GBP',
+  rupee: 'INR', rupees: 'INR', inr: 'INR',
+  yen: 'JPY', jpy: 'JPY',
+  yuan: 'CNY', cny: 'CNY',
+  cad: 'CAD', aud: 'AUD', chf: 'CHF', sgd: 'SGD', aed: 'AED',
+});
+
+export function normalizeBrowserUrl(rawUrl = '') {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return trimmed;
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+function unwrapRssLink(rawLink = '') {
+  const clean = decodeHtmlEntities(String(rawLink || '').trim());
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean);
+    const wrapped = parsed.searchParams.get('url');
+    if (wrapped && /^https?:\/\//i.test(wrapped)) return wrapped;
+    return parsed.href;
+  } catch {
+    return clean;
+  }
+}
+
+function extractXmlTag(block = '', tag = '') {
+  const rx = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([\\s\\S]*?))<\\/${tag}>`, 'i');
+  const m = String(block).match(rx);
+  if (!m) return '';
+  return decodeHtmlEntities((m[1] ?? m[2] ?? '').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseRssResults(xml = '', provider = 'rss', limit = 6) {
+  const results = [];
+  const seen = new Set();
+  const src = String(xml || '');
+  const itemRx = /<item\b[\s\S]*?<\/item>/gi;
+  let m;
+  while ((m = itemRx.exec(src)) && results.length < limit) {
+    const block = m[0];
+    const title = extractXmlTag(block, 'title');
+    const url = unwrapRssLink(extractXmlTag(block, 'link'));
+    if (!title || !url || !isSafePublicUrl(url).safe || seen.has(url)) continue;
+    const desc = extractXmlTag(block, 'description');
+    const pubDate = extractXmlTag(block, 'pubDate');
+    const sourceTag = extractXmlTag(block, 'News:Source') || extractXmlTag(block, 'source');
+    const parts = [];
+    if (desc && desc.toLowerCase() !== title.toLowerCase()) parts.push(desc.slice(0, 220));
+    if (sourceTag) parts.push(sourceTag);
+    if (pubDate) {
+      const d = new Date(pubDate);
+      if (!Number.isNaN(d.getTime())) parts.push(d.toISOString().slice(0, 10));
+    }
+    seen.add(url);
+    results.push({
+      title: title.slice(0, 180),
+      url,
+      snippet: parts.join(' · ').slice(0, 320),
+      provider,
+    });
+  }
+  return results;
+}
+
+function queryTermsForRelevance(query = '') {
+  const stop = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'when', 'where', 'who', 'how', 'why', 'are', 'was', 'were', 'current', 'currently', 'today', 'now', 'right', 'latest', 'live', 'news', 'give', 'tell', 'show', 'check', 'find', 'search', 'about']);
+  return String(query || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2 && !stop.has(t));
+}
+
+function roundRobinMerge(groups = [], limit = 8, query = '') {
+  const out = [];
+  const seen = new Set();
+  const terms = queryTermsForRelevance(query);
+  const filteredGroups = groups.map((group) => {
+    if (!terms.length) return group;
+    const scored = group.map((item) => {
+      const hay = `${item.title || ''} ${item.snippet || ''} ${item.url || ''}`.toLowerCase();
+      const hits = terms.filter((t) => hay.includes(t)).length;
+      return { item, hits };
+    });
+    const matched = scored.filter((s) => s.hits > 0).sort((a, b) => b.hits - a.hits).map((s) => s.item);
+    return matched.length > 0 ? matched : [];
+  });
+  const sourceGroups = filteredGroups.some((g) => g.length > 0) ? filteredGroups.filter((g) => g.length > 0) : groups;
+  const maxLen = sourceGroups.reduce((acc, g) => Math.max(acc, g.length), 0);
+  for (let idx = 0; idx < maxLen && out.length < limit; idx += 1) {
+    for (const group of sourceGroups) {
+      if (out.length >= limit) break;
+      const item = group[idx];
+      if (!item?.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function parseWeatherLocation(query = '') {
+  const q = String(query || '').trim();
+  if (!/\b(?:weather|temperature|forecast|rain|humidity|climate)\b/i.test(q)) return '';
+  const m = q.match(/\b(?:weather|temperature|forecast|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z][a-zA-Z\s.'-]{1,40}?)(?:\s+(?:today|tomorrow|now|right\s+now|currently|this\s+week)\b|[?.!]|$)/i);
+  if (m && m[1]) return m[1].trim();
+  const m2 = q.match(/\b(?:in|at|for)\s+([a-zA-Z][a-zA-Z\s.'-]{1,40}?)\s+(?:weather|temperature|forecast)\b/i);
+  if (m2 && m2[1]) return m2[1].trim();
+  const stripped = q
+    .replace(/\b(?:what(?:'s|\s+is)|tell\s+me|check|get|show|the|current|live|today(?:'s)?|now|right|currently|weather|temperature|forecast|rain|humidity|in|at|for|of)\b/gi, ' ')
+    .replace(/[?.!,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped.length >= 2 && stripped.length <= 40 ? stripped : '';
+}
+
+function parseCryptoQuery(query = '') {
+  const q = String(query || '').toLowerCase();
+  if (!/\b(?:price|rate|cost|value|worth|market|crypto|bitcoin|btc|ethereum|eth|solana|sol|dogecoin|doge|xrp|ripple|cardano|bnb|litecoin)\b/.test(q)) {
+    return null;
+  }
+  for (const [alias, meta] of Object.entries(CRYPTO_ALIASES)) {
+    if (new RegExp(`\\b${alias}\\b`, 'i').test(q)) {
+      return meta;
+    }
+  }
+  return null;
+}
+
+function parseFxQuery(query = '') {
+  const q = String(query || '').trim();
+  const m = q.match(/\b(?:(\d+(?:\.\d+)?)\s*)?([a-zA-Z]{3,10})\s+(?:to|in|into|vs\.?)\s+([a-zA-Z]{3,10})\b/i);
+  if (!m) return null;
+  const amount = m[1] ? Number(m[1]) : 1;
+  const from = CURRENCY_WORDS[m[2].toLowerCase()] || (CURRENCY_CODES.has(m[2].toUpperCase()) ? m[2].toUpperCase() : '');
+  const to = CURRENCY_WORDS[m[3].toLowerCase()] || (CURRENCY_CODES.has(m[3].toUpperCase()) ? m[3].toUpperCase() : '');
+  if (!from || !to || from === to) return null;
+  return { amount: Number.isFinite(amount) && amount > 0 ? amount : 1, from, to };
+}
+
+function parseStockQuery(query = '') {
+  const q = String(query || '').trim();
+  if (!/\b(?:stock|share|shares|ticker|nasdaq|nyse|equity|price)\b/i.test(q)) return null;
+  const lower = q.toLowerCase();
+  for (const [alias, symbol] of Object.entries(STOCK_ALIASES)) {
+    if (new RegExp(`\\b${alias}\\b`, 'i').test(lower)) {
+      return symbol;
+    }
+  }
+  const tickerMatch = q.match(/\$([A-Z]{1,5})\b/) || q.match(/\b([A-Z]{2,5})\s+(?:stock|share|price)\b/);
+  return tickerMatch ? tickerMatch[1].toUpperCase() : null;
+}
+
+const NEWS_QUERY_RE = /\b(?:news|headlines?|latest|today|yesterday|breaking|current\s+events?|happening|update|updates|announced?|release|won|match|score|election|launch)\b/i;
+
 /**
  * Simple deterministic HTML-to-Markdown fallback when running outside a DOM
  * or when extracting clean markdown from page text/HTML.
@@ -225,7 +461,9 @@ export class BrowserAgent {
     this.allowHttpFallback = Boolean(options.allowHttpFallback);
     this.firecrawlApiKey = options.firecrawlApiKey ?? process.env.FIRECRAWL_API_KEY ?? '';
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
-    this.httpTimeoutMs = options.httpTimeoutMs ?? 15000;
+    this.httpTimeoutMs = options.httpTimeoutMs ?? 10000;
+    this.searchTimeoutMs = options.searchTimeoutMs ?? Math.min(this.httpTimeoutMs, 5500);
+    this._ddgBlockedUntil = 0;
     this.headless = options.headless ?? true;
     this.role = options.role || 'browser';
     this.auditLogPath = options.auditLogPath || 'logs/audit.jsonl';
@@ -279,9 +517,189 @@ export class BrowserAgent {
   }
 
   /**
+   * Resolves structured real-time data directly from free zero-key public APIs:
+   * weather (Open-Meteo), crypto prices (CoinGecko), currency FX (open.er-api.com),
+   * and equity prices (Yahoo Finance chart API).
+   * Returns null when query is not a supported live-data intent or upstream fails.
+   */
+  async fetchLiveData(query) {
+    if (typeof this.fetchImpl !== 'function') return null;
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) return null;
+    const timeoutMs = Math.min(this.searchTimeoutMs, 4500);
+    const fetchedAt = new Date().toISOString();
+
+    // 1. Live Weather (Open-Meteo Geocoding + Forecast)
+    const city = parseWeatherLocation(cleanQuery);
+    if (city) {
+      try {
+        const geoRes = await this.fetchImpl(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&format=json`,
+          { method: 'GET', headers: { 'User-Agent': 'EvoHarness/1.0' }, signal: AbortSignal.timeout(timeoutMs) }
+        );
+        if (geoRes.ok) {
+          const geo = await geoRes.json();
+          const place = geo?.results?.[0];
+          if (place && typeof place.latitude === 'number' && typeof place.longitude === 'number') {
+            const wxUrl =
+              `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
+              `&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m`;
+            const wxRes = await this.fetchImpl(wxUrl, {
+              method: 'GET',
+              headers: { 'User-Agent': 'EvoHarness/1.0' },
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (wxRes.ok) {
+              const wx = await wxRes.json();
+              const cur = wx?.current || {};
+              const cond = WEATHER_CODE_LABELS[cur.weather_code] || 'current conditions';
+              const locationLabel = [place.name, place.country_code].filter(Boolean).join(', ');
+              const tempC = cur.temperature_2m;
+              const feelsC = cur.apparent_temperature;
+              const humidity = cur.relative_humidity_2m;
+              const wind = cur.wind_speed_10m;
+              const summary = `Current weather in ${locationLabel}: ${tempC}°C (feels like ${feelsC}°C), ${cond}, humidity ${humidity}%, wind ${wind} km/h.`;
+              return {
+                type: 'weather',
+                title: `Weather in ${locationLabel}`,
+                summary: redactSecrets(summary, this.extraSecrets),
+                url: `https://open-meteo.com/en/docs#latitude=${place.latitude}&longitude=${place.longitude}`,
+                provider: 'open-meteo',
+                data: { location: locationLabel, temperatureC: tempC, feelsLikeC: feelsC, humidity, windKmh: wind, condition: cond },
+                fetchedAt,
+              };
+            }
+          }
+        }
+      } catch {
+        // fall through to web search
+      }
+    }
+
+    // 2. Live Crypto Price (CoinGecko)
+    const crypto = parseCryptoQuery(cleanQuery);
+    if (crypto) {
+      try {
+        const cgUrl =
+          `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(crypto.id)}` +
+          `&vs_currencies=usd,inr&include_24hr_change=true`;
+        const res = await this.fetchImpl(cgUrl, {
+          method: 'GET',
+          headers: { 'User-Agent': 'EvoHarness/1.0', Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const row = data?.[crypto.id];
+          if (row && typeof row.usd === 'number') {
+            const usd = row.usd.toLocaleString('en-US', { maximumFractionDigits: row.usd < 10 ? 4 : 2 });
+            const inr = typeof row.inr === 'number'
+              ? row.inr.toLocaleString('en-IN', { maximumFractionDigits: row.inr < 10 ? 4 : 0 })
+              : null;
+            const chg = typeof row.usd_24h_change === 'number'
+              ? ` (${row.usd_24h_change >= 0 ? '+' : ''}${row.usd_24h_change.toFixed(2)}% in 24h)`
+              : '';
+            const summary = `${crypto.name} (${crypto.symbol}) live price: $${usd} USD${inr ? ` (₹${inr} INR)` : ''}${chg}.`;
+            return {
+              type: 'crypto',
+              title: `${crypto.name} (${crypto.symbol}) Price`,
+              summary: redactSecrets(summary, this.extraSecrets),
+              url: `https://www.coingecko.com/en/coins/${crypto.id}`,
+              provider: 'coingecko',
+              data: { id: crypto.id, symbol: crypto.symbol, usd: row.usd, inr: row.inr ?? null, change24h: row.usd_24h_change ?? null },
+              fetchedAt,
+            };
+          }
+        }
+      } catch {
+        // fall through to web search
+      }
+    }
+
+    // 3. Live Currency Exchange Rate (open.er-api.com)
+    const fx = parseFxQuery(cleanQuery);
+    if (fx) {
+      try {
+        const res = await this.fetchImpl(`https://open.er-api.com/v6/latest/${encodeURIComponent(fx.from)}`, {
+          method: 'GET',
+          headers: { 'User-Agent': 'EvoHarness/1.0', Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const rate = data?.rates?.[fx.to];
+          if (typeof rate === 'number' && rate > 0) {
+            const converted = fx.amount * rate;
+            const fmtRate = rate.toFixed(rate < 1 ? 4 : 2);
+            const fmtConv = converted.toLocaleString('en-US', { maximumFractionDigits: converted < 10 ? 4 : 2 });
+            const summary = `Live exchange rate: ${fx.amount} ${fx.from} = ${fmtConv} ${fx.to} (1 ${fx.from} = ${fmtRate} ${fx.to}).`;
+            return {
+              type: 'fx',
+              title: `${fx.from} to ${fx.to} Exchange Rate`,
+              summary: redactSecrets(summary, this.extraSecrets),
+              url: `https://www.exchangerate-api.com/`,
+              provider: 'exchangerate-api',
+              data: { amount: fx.amount, from: fx.from, to: fx.to, rate, converted },
+              fetchedAt,
+            };
+          }
+        }
+      } catch {
+        // fall through to web search
+      }
+    }
+
+    // 4. Live Stock Quote (Yahoo Finance chart API)
+    const ticker = parseStockQuery(cleanQuery);
+    if (ticker) {
+      try {
+        const res = await this.fetchImpl(
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=1d`,
+          {
+            method: 'GET',
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+            signal: AbortSignal.timeout(timeoutMs),
+          }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const meta = data?.chart?.result?.[0]?.meta;
+          if (meta && typeof meta.regularMarketPrice === 'number') {
+            const price = meta.regularMarketPrice;
+            const prev = meta.chartPreviousClose ?? meta.previousClose;
+            const diffPct = typeof prev === 'number' && prev > 0 ? ((price - prev) / prev) * 100 : null;
+            const cur = meta.currency || 'USD';
+            const pctStr = diffPct !== null ? ` (${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(2)}% vs prev close)` : '';
+            const label = meta.shortName || meta.symbol || ticker;
+            const summary = `${label} (${meta.symbol || ticker}) latest price: ${price.toFixed(2)} ${cur}${pctStr}.`;
+            return {
+              type: 'stock',
+              title: `${label} (${meta.symbol || ticker})`,
+              summary: redactSecrets(summary, this.extraSecrets),
+              url: `https://finance.yahoo.com/quote/${encodeURIComponent(meta.symbol || ticker)}`,
+              provider: 'yahoo-finance',
+              data: { symbol: meta.symbol || ticker, price, currency: cur, previousClose: prev ?? null, changePct: diffPct },
+              fetchedAt,
+            };
+          }
+        }
+      } catch {
+        // fall through to web search
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Performs live web search using the inbuilt browser tool.
-   * Priority: Firecrawl Search API (when configured) -> DuckDuckGo HTML -> DuckDuckGo Lite.
-   * Never fabricates results; returns [] with warning if upstream search is unavailable.
+   * Priority:
+   * - Structured live data APIs (weather/crypto/FX/stocks) in parallel when query matches
+   * - Firecrawl Search API (when configured)
+   * - On non-serverless hosts: DuckDuckGo HTML -> DuckDuckGo Lite (skipped for 5 min after HTTP 403/429)
+   * - Serverless-safe parallel zero-key live providers: Bing Web RSS + Bing News RSS + Google News RSS
+   *   + DuckDuckGo Instant Answer JSON + Wikipedia + Hacker News Algolia + GitHub (round-robin merged)
+   * Never fabricates results; returns [] with warnings if upstream search is unavailable.
    * @param {string} query
    * @param {{ limit?: number }} [options]
    */
@@ -295,6 +713,16 @@ export class BrowserAgent {
     const warnings = [];
     let results = [];
     let provider = 'none';
+    let liveAnswer = null;
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    const reqTimeoutMs = Math.max(1000, Math.min(this.searchTimeoutMs, 6000));
+
+    // Kick off structured live-data lookup in parallel only when query looks like weather/crypto/fx/stock
+    const maybeLiveData =
+      parseWeatherLocation(cleanQuery) || parseCryptoQuery(cleanQuery) || parseFxQuery(cleanQuery) || parseStockQuery(cleanQuery);
+    const liveDataPromise = maybeLiveData && typeof this.fetchImpl === 'function'
+      ? this.fetchLiveData(cleanQuery).catch(() => null)
+      : Promise.resolve(null);
 
     const fcKey = this.firecrawlApiKey || process.env.FIRECRAWL_API_KEY || '';
     if (fcKey && typeof this.fetchImpl === 'function') {
@@ -306,7 +734,7 @@ export class BrowserAgent {
             Authorization: `Bearer ${fcKey}`,
           },
           body: JSON.stringify({ query: cleanQuery, limit }),
-          signal: AbortSignal.timeout(this.httpTimeoutMs),
+          signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6500)),
         });
         if (fcRes.ok) {
           const data = await fcRes.json();
@@ -332,7 +760,9 @@ export class BrowserAgent {
       }
     }
 
-    if (results.length === 0 && typeof this.fetchImpl === 'function') {
+    // Try DuckDuckGo HTML/Lite on non-serverless hosts (unless recently blocked with 403/429).
+    // Serverless datacenter IPs are consistently blocked by DDG HTTP 403, so skip directly to reliable RSS/JSON APIs.
+    if (results.length === 0 && !isServerless && Date.now() >= this._ddgBlockedUntil && typeof this.fetchImpl === 'function') {
       const endpoints = [
         { name: 'duckduckgo', url: `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}` },
         { name: 'duckduckgo-lite', url: `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(cleanQuery)}` },
@@ -346,10 +776,14 @@ export class BrowserAgent {
               Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
               'Accept-Language': 'en-US,en;q=0.9',
             },
-            signal: AbortSignal.timeout(this.httpTimeoutMs),
+            signal: AbortSignal.timeout(Math.min(reqTimeoutMs, 4000)),
           });
           if (!resp.ok) {
             warnings.push(`${ep.name} returned HTTP ${resp.status}`);
+            if (resp.status === 403 || resp.status === 429) {
+              this._ddgBlockedUntil = Date.now() + 5 * 60 * 1000;
+              break;
+            }
             continue;
           }
           const html = (await resp.text()).slice(0, MAX_HTTP_BODY_BYTES);
@@ -370,47 +804,71 @@ export class BrowserAgent {
       }
     }
 
-    // Serverless-safe zero-key public JSON API fallback (Wikipedia + Hacker News Algolia + GitHub)
-    // when Firecrawl isn't configured and DuckDuckGo rejects datacenter IPs (HTTP 403).
+    // Parallel zero-key live web, news & knowledge APIs (serverless-safe, no scraping blocks)
     if (results.length === 0 && typeof this.fetchImpl === 'function') {
-      const seenUrls = new Set();
-      const pushUnique = (item) => {
-        if (!item?.url || !isSafePublicUrl(item.url).safe || seenUrls.has(item.url)) return;
-        seenUrls.add(item.url);
-        results.push({
-          title: redactSecrets(String(item.title || item.url).slice(0, 180), this.extraSecrets),
-          url: item.url,
-          snippet: redactSecrets(String(item.snippet || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 320), this.extraSecrets),
-          provider: item.provider,
+      const isNews = NEWS_QUERY_RE.test(cleanQuery);
+      const browserHeaders = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/rss+xml,application/xml,text/xml;q=0.9,*/*;q=0.8',
+      };
+
+      const fetchRss = async (providerName, url) => {
+        const resp = await this.fetchImpl(url, {
+          method: 'GET',
+          headers: browserHeaders,
+          signal: AbortSignal.timeout(reqTimeoutMs),
         });
+        if (!resp.ok) throw new Error(`${providerName} HTTP ${resp.status}`);
+        const xml = (await resp.text()).slice(0, MAX_HTTP_BODY_BYTES);
+        return parseRssResults(xml, providerName, Math.min(limit, 5));
       };
 
       const apiTasks = [
-        // 1. Wikipedia Search API (with snippets)
+        // 1. Bing Web Search RSS (real live web links + descriptions)
+        fetchRss('bing', `https://www.bing.com/search?format=rss&q=${encodeURIComponent(cleanQuery)}`),
+        // 2. Bing News RSS (fresh news articles with unwrapped URLs)
+        fetchRss('bing-news', `https://www.bing.com/news/search?q=${encodeURIComponent(cleanQuery)}&format=rss`),
+        // 3. Google News RSS (broad real-time news headlines)
+        fetchRss('google-news', `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=en-US&gl=US&ceid=US:en`),
+        // 4. DuckDuckGo Instant Answer JSON API
         (async () => {
-          const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=${Math.min(limit, 5)}&format=json`;
-          const resp = await this.fetchImpl(url, {
-            method: 'GET',
-            headers: { 'User-Agent': 'EvoHarness/1.0 (https://evoharness.vercel.app)' },
-            signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6000)),
-          });
-          if (!resp.ok) throw new Error(`Wikipedia HTTP ${resp.status}`);
-          const data = await resp.json();
-          const items = Array.isArray(data?.query?.search) ? data.query.search : [];
-          return items.map((it) => ({
-            title: it.title,
-            url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(it.title || '').replace(/\s+/g, '_'))}`,
-            snippet: decodeHtmlEntities(it.snippet || ''),
-            provider: 'wikipedia',
-          }));
-        })(),
-        // 2. Hacker News Algolia Search API (live tech/news web links)
-        (async () => {
-          const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(cleanQuery)}&hitsPerPage=${Math.min(limit, 5)}`;
+          const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1&skip_disambig=1`;
           const resp = await this.fetchImpl(url, {
             method: 'GET',
             headers: { 'User-Agent': 'EvoHarness/1.0' },
-            signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6000)),
+            signal: AbortSignal.timeout(Math.min(reqTimeoutMs, 4000)),
+          });
+          if (!resp.ok) throw new Error(`DDG Instant HTTP ${resp.status}`);
+          const data = await resp.json();
+          const out = [];
+          if (data?.AbstractText && data?.AbstractURL && isSafePublicUrl(data.AbstractURL).safe) {
+            out.push({
+              title: data.Heading || cleanQuery,
+              url: data.AbstractURL,
+              snippet: String(data.AbstractText).slice(0, 320),
+              provider: 'ddg-instant',
+            });
+          }
+          for (const topic of Array.isArray(data?.RelatedTopics) ? data.RelatedTopics : []) {
+            if (out.length >= 3) break;
+            if (topic?.FirstURL && topic?.Text && isSafePublicUrl(topic.FirstURL).safe) {
+              out.push({
+                title: String(topic.Text).split(' - ')[0].slice(0, 120),
+                url: topic.FirstURL,
+                snippet: String(topic.Text).slice(0, 320),
+                provider: 'ddg-instant',
+              });
+            }
+          }
+          return out;
+        })(),
+        // 5. Hacker News Algolia Search API (live tech/news discussions & links)
+        (async () => {
+          const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(cleanQuery)}&hitsPerPage=${Math.min(limit, 4)}`;
+          const resp = await this.fetchImpl(url, {
+            method: 'GET',
+            headers: { 'User-Agent': 'EvoHarness/1.0' },
+            signal: AbortSignal.timeout(Math.min(reqTimeoutMs, 4500)),
           });
           if (!resp.ok) throw new Error(`HN Algolia HTTP ${resp.status}`);
           const data = await resp.json();
@@ -424,18 +882,18 @@ export class BrowserAgent {
               provider: 'hackernews',
             }));
         })(),
-        // 3. GitHub Search API (repositories & docs)
+        // 6. GitHub Search API (repositories & docs)
         (async () => {
           const headers = {
             Accept: 'application/vnd.github+json',
             'User-Agent': 'EvoHarness/1.0',
           };
           if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-          const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(cleanQuery)}&per_page=${Math.min(limit, 4)}`;
+          const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(cleanQuery)}&per_page=${Math.min(limit, 3)}`;
           const resp = await this.fetchImpl(url, {
             method: 'GET',
             headers,
-            signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6000)),
+            signal: AbortSignal.timeout(Math.min(reqTimeoutMs, 4500)),
           });
           if (!resp.ok) throw new Error(`GitHub HTTP ${resp.status}`);
           const data = await resp.json();
@@ -447,38 +905,79 @@ export class BrowserAgent {
             provider: 'github',
           }));
         })(),
+        // 7. Wikipedia Search API (background encyclopedia context — placed last so it never crowds live web/news!)
+        (async () => {
+          const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=${Math.min(limit, 3)}&format=json`;
+          const resp = await this.fetchImpl(url, {
+            method: 'GET',
+            headers: { 'User-Agent': 'EvoHarness/1.0 (https://evoharness.vercel.app)' },
+            signal: AbortSignal.timeout(Math.min(reqTimeoutMs, 4500)),
+          });
+          if (!resp.ok) throw new Error(`Wikipedia HTTP ${resp.status}`);
+          const data = await resp.json();
+          const items = Array.isArray(data?.query?.search) ? data.query.search : [];
+          return items.map((it) => ({
+            title: it.title,
+            url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(it.title || '').replace(/\s+/g, '_'))}`,
+            snippet: decodeHtmlEntities(it.snippet || ''),
+            provider: 'wikipedia',
+          }));
+        })(),
       ];
 
+      // Wait for all zero-key sources in parallel; prioritize news feeds first for news/live queries
       const settled = await Promise.allSettled(apiTasks);
-      const usedProviders = new Set();
-      for (const s of settled) {
-        if (s.status === 'fulfilled') {
-          for (const item of s.value) {
-            if (results.length >= limit) break;
-            pushUnique(item);
-            usedProviders.add(item.provider);
-          }
-        } else {
+      const groups = [];
+      const order = isNews ? [1, 2, 0, 4, 3, 5, 6] : [0, 3, 1, 2, 4, 5, 6];
+      for (const idx of order) {
+        const s = settled[idx];
+        if (s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0) {
+          groups.push(
+            s.value
+              .filter((item) => item?.url && isSafePublicUrl(item.url).safe)
+              .map((item) => ({
+                title: redactSecrets(String(item.title || item.url).slice(0, 180), this.extraSecrets),
+                url: item.url,
+                snippet: redactSecrets(String(item.snippet || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 320), this.extraSecrets),
+                provider: item.provider,
+              }))
+          );
+        } else if (s.status === 'rejected') {
           warnings.push(redactSecrets(s.reason?.message || String(s.reason), this.extraSecrets));
         }
       }
+
+      results = roundRobinMerge(groups, limit, cleanQuery);
       if (results.length > 0) {
-        provider = Array.from(usedProviders).join('+');
+        provider = Array.from(new Set(results.map((r) => r.provider))).join('+');
       }
+    }
+
+    liveAnswer = await liveDataPromise;
+    if (liveAnswer && liveAnswer.url && isSafePublicUrl(liveAnswer.url).safe) {
+      const liveItem = {
+        title: liveAnswer.title,
+        url: liveAnswer.url,
+        snippet: liveAnswer.summary,
+        provider: liveAnswer.provider,
+      };
+      results = [liveItem, ...results.filter((r) => r.url !== liveItem.url)].slice(0, limit);
+      provider = provider === 'none' ? liveAnswer.provider : `${liveAnswer.provider}+${provider}`;
     }
 
     const sanitized = results.filter((r) => scanUntrustedInput(`${r.title}\n${r.snippet}`).riskLevel !== 'critical');
     this._recordLog({
       action: 'search',
       target: cleanQuery,
-      status: sanitized.length > 0 ? 'ok' : 'error',
-      details: { provider, count: sanitized.length, warnings },
+      status: sanitized.length > 0 || liveAnswer ? 'ok' : 'error',
+      details: { provider, count: sanitized.length, hasLiveAnswer: Boolean(liveAnswer), warnings },
     });
 
     return {
       ok: true,
       query: cleanQuery,
       provider,
+      liveAnswer,
       results: sanitized,
       warnings,
       fetchedAt: new Date().toISOString(),
@@ -808,8 +1307,9 @@ export class BrowserAgent {
 
   async navigate(url, tabId = null, options = {}) {
     assertToolAllowed(this.role, 'playwright_navigate', this.auditLogPath);
+    const normalizedUrl = normalizeBrowserUrl(url);
     const { tabId: resolvedTabId, page } = await this._ensurePage(tabId);
-    await page.goto(url, { waitUntil: options.waitUntil || 'domcontentloaded' });
+    await page.goto(normalizedUrl, { waitUntil: options.waitUntil || 'domcontentloaded' });
 
     const currentUrl = typeof page.url === 'function' ? page.url() : url;
     const html = typeof page.content === 'function' ? await page.content() : '';

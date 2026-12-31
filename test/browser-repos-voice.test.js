@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { BrowserAgent, isSafePublicUrl, parseDuckDuckGoResults } from '../src/browser-agent.js';
+import { BrowserAgent, isSafePublicUrl, normalizeBrowserUrl, parseDuckDuckGoResults, parseRssResults } from '../src/browser-agent.js';
 import { createSkillRegistry } from '../src/skill-registry.js';
 import { PluginStore } from '../src/plugin-store.js';
 import { HarnessOrchestrator } from '../src/orchestrator.js';
@@ -404,6 +404,182 @@ test('ui-server exposes browser, repositories, and full voice internal tools ove
   } finally {
     invalidateVaultIndex(vaultPath);
     await ui.stop();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('parseRssResults unwraps Bing News redirect URLs and filters SSRF targets', () => {
+  const xml = `
+    <rss><channel>
+      <item>
+        <title>AI Breakthrough</title>
+        <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fexample.com%2fai-news&amp;mkt=en-in</link>
+        <description>Major update announced today.</description>
+        <News:Source>Tech Daily</News:Source>
+        <pubDate>Wed, 30 Dec 2026 20:18:00 GMT</pubDate>
+      </item>
+      <item>
+        <title>Blocked Internal</title>
+        <link>http://127.0.0.1:8080/admin</link>
+        <description>Should be dropped.</description>
+      </item>
+    </channel></rss>
+  `;
+  const parsed = parseRssResults(xml, 'bing-news', 5);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].url, 'https://example.com/ai-news');
+  assert.equal(parsed[0].provider, 'bing-news');
+  assert.match(parsed[0].snippet, /Tech Daily/);
+  assert.equal(normalizeBrowserUrl('nodejs.org'), 'https://nodejs.org');
+});
+
+test('Serverless BrowserAgent resolves live weather, crypto, FX, stock, and RSS without DDG 403 stalls', async () => {
+  const tmp = makeTempDir('harness-live-data-');
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const ddgCalls = [];
+  const mockFetch = async (url) => {
+    if (url.includes('duckduckgo.com/html') || url.includes('lite.duckduckgo.com')) {
+      ddgCalls.push(url);
+      return new Response('Forbidden', { status: 403 });
+    }
+    if (url.includes('geocoding-api.open-meteo.com')) {
+      return new Response(JSON.stringify({ results: [{ name: 'Mumbai', country_code: 'IN', latitude: 19.07, longitude: 72.88 }] }), { status: 200 });
+    }
+    if (url.includes('api.open-meteo.com')) {
+      return new Response(JSON.stringify({ current: { temperature_2m: 31.2, apparent_temperature: 33.4, relative_humidity_2m: 42, weather_code: 0, wind_speed_10m: 8.5 } }), { status: 200 });
+    }
+    if (url.includes('api.coingecko.com')) {
+      return new Response(JSON.stringify({ bitcoin: { usd: 95000, inr: 8000000, usd_24h_change: 2.34 } }), { status: 200 });
+    }
+    if (url.includes('open.er-api.com')) {
+      return new Response(JSON.stringify({ rates: { INR: 84.5 } }), { status: 200 });
+    }
+    if (url.includes('query1.finance.yahoo.com')) {
+      return new Response(JSON.stringify({ chart: { result: [{ meta: { shortName: 'Apple Inc.', symbol: 'AAPL', currency: 'USD', regularMarketPrice: 245.5, chartPreviousClose: 240.0 } }] } }), { status: 200 });
+    }
+    if (url.includes('bing.com/search?format=rss')) {
+      return new Response('<rss><channel><item><title>Live Web Result</title><link>https://example.org/result</link><description>Bitcoin Mumbai AAPL USD INR AI news</description></item></channel></rss>', { status: 200 });
+    }
+    if (url.includes('bing.com/news/search')) {
+      return new Response('<rss><channel><item><title>Latest AI News Story</title><link>https://example.net/ai-story</link><description>Breaking AI update today</description></item></channel></rss>', { status: 200 });
+    }
+    if (url.includes('en.wikipedia.org/w/api.php')) {
+      return new Response(JSON.stringify({ query: { search: [
+        { title: 'Wiki 1', snippet: 'Background 1' },
+        { title: 'Wiki 2', snippet: 'Background 2' },
+        { title: 'Wiki 3', snippet: 'Background 3' },
+      ] } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ hits: [], items: [] }), { status: 200 });
+  };
+
+  try {
+    const agent = new BrowserAgent({
+      allowHttpFallback: true,
+      fetchImpl: mockFetch,
+      auditLogPath: path.join(tmp, 'audit.jsonl'),
+    });
+
+    const wx = await agent.search('current weather in Mumbai', { limit: 5 });
+    assert.equal(ddgCalls.length, 0, 'Must skip DDG HTML scraping on serverless');
+    assert.ok(wx.liveAnswer);
+    assert.equal(wx.liveAnswer.type, 'weather');
+    assert.match(wx.liveAnswer.summary, /31\.2°C/);
+
+    const btc = await agent.search('bitcoin price today', { limit: 5 });
+    assert.equal(btc.liveAnswer.type, 'crypto');
+    assert.match(btc.liveAnswer.summary, /\$95,000/);
+
+    const fx = await agent.search('100 USD to INR', { limit: 5 });
+    assert.equal(fx.liveAnswer.type, 'fx');
+    assert.match(fx.liveAnswer.summary, /8,450/);
+
+    const stk = await agent.search('AAPL stock price', { limit: 5 });
+    assert.equal(stk.liveAnswer.type, 'stock');
+    assert.match(stk.liveAnswer.summary, /245\.50 USD/);
+
+    const news = await agent.search('latest AI news', { limit: 5 });
+    assert.ok(news.results.some((r) => r.provider === 'bing-news'), 'News results must not be starved by Wikipedia');
+
+    // End-to-end voice SSE: natural live-data question triggers browser-agent & recovers cleanly on failure
+    const ui = createUiServer({
+      port: 0,
+      orchestrator: new HarnessOrchestrator({
+        vaultPath: path.join(tmp, 'vault'),
+        auditLogPath: path.join(tmp, 'audit.jsonl'),
+        candidatesRoot: path.join(tmp, 'candidates'),
+        browserAgent: agent,
+        approvalPolicy: 'deny',
+      }),
+      modelManager: new ModelManager({
+        configPath: path.join(tmp, 'models.config.json'),
+        usageLogPath: path.join(tmp, 'usage.jsonl'),
+        auditLogPath: path.join(tmp, 'audit.jsonl'),
+        secretsVault: createSecretsVault({
+          vaultPath: path.join(tmp, 'secrets.json'),
+          masterKeyPath: path.join(tmp, '.key'),
+          auditLogPath: path.join(tmp, 'audit.jsonl'),
+        }),
+      }),
+      pluginStore: new PluginStore({
+        configPath: path.join(tmp, 'plugins.json'),
+        installedDir: path.join(tmp, 'installed'),
+        referencesDir: path.join(tmp, 'no-refs'),
+        auditLogPath: path.join(tmp, 'audit.jsonl'),
+      }),
+      secretsVault: createSecretsVault({
+        vaultPath: path.join(tmp, 'secrets2.json'),
+        masterKeyPath: path.join(tmp, '.key2'),
+        auditLogPath: path.join(tmp, 'audit.jsonl'),
+      }),
+      marketplaceManager: createMarketplaceManager({
+        installedPath: path.join(tmp, 'mkt.json'),
+        skillsDir: path.join(tmp, 'installed'),
+        secretsVault: createSecretsVault({
+          vaultPath: path.join(tmp, 'secrets3.json'),
+          masterKeyPath: path.join(tmp, '.key3'),
+          auditLogPath: path.join(tmp, 'audit.jsonl'),
+        }),
+        auditLogPath: path.join(tmp, 'audit.jsonl'),
+      }),
+      auditLogPath: path.join(tmp, 'audit.jsonl'),
+      candidatesRoot: path.join(tmp, 'candidates'),
+    });
+    const { host, port } = await ui.start();
+    try {
+      const wxEvents = parseSseEvents(
+        await (
+          await fetch(`http://${host}:${port}/api/harness/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: 'live-wx', utterance: 'What is the current weather in Mumbai?', channel: 'voice' }),
+          })
+        ).text()
+      );
+      assert.ok(wxEvents.some((e) => e.event === 'tool_call_start' && e.data.tool_name === 'browser-agent'));
+      assert.match(wxEvents.find((e) => e.event === 'done').data.final_text, /Mumbai, IN.*31\.2°C/);
+
+      // Empty / failing live search must emit done with helpful fallback rather than stalling
+      agent.search = async () => ({ ok: true, query: 'unknown', provider: 'none', liveAnswer: null, results: [], warnings: ['upstream unavailable'] });
+      const failEvents = parseSseEvents(
+        await (
+          await fetch(`http://${host}:${port}/api/harness/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: 'live-empty', utterance: 'What is the latest news today?', channel: 'voice' }),
+          })
+        ).text()
+      );
+      const doneEvt = failEvents.find((e) => e.event === 'done');
+      assert.ok(doneEvt, 'Stream must always terminate with done event');
+      assert.match(doneEvt.data.final_text, /couldn't find live results/i);
+    } finally {
+      await ui.stop();
+    }
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

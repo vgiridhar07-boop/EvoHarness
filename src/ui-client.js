@@ -4225,22 +4225,40 @@ export function renderHtmlApp() {
       const resultsCard = document.getElementById('browser-results-card');
       const list = document.getElementById('browser-results-list');
       if (!q) return;
-      if (/^https?:\\/\\//i.test(q)) {
-        return openBrowserUrl(q);
+      if (/^https?:\\/\\//i.test(q) || /^(?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|org|net|io|dev|ai|app|edu|gov|co|in|uk|de|fr|jp|me|xyz|info)(?:\\/[^\\s]*)?$/i.test(q)) {
+        return openBrowserUrl(/^https?:\\/\\//i.test(q) ? q : ('https://' + q));
       }
       if (statusMsg) statusMsg.textContent = 'Searching live web for "' + q + '"…';
       try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
         const res = await fetch('/api/browser/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query: q, limit: 8 }),
-        });
+          signal: ctrl.signal,
+        }).finally(() => clearTimeout(timer));
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
         if (list) list.replaceChildren();
         const items = Array.isArray(data.results) ? data.results : [];
         if (resultsCard) resultsCard.style.display = 'block';
-        if (items.length === 0) {
+        if (data.liveAnswer && data.liveAnswer.summary && list) {
+          const liveLi = el('li', 'list-item');
+          liveLi.style.cssText = 'border-left:3px solid var(--primary);background:rgba(37,99,235,0.06);';
+          const col = el('div', '');
+          col.style.cssText = 'display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;';
+          const top = el('div', 'row');
+          top.style.cssText = 'justify-content:space-between;align-items:center;gap:8px;';
+          top.append(
+            el('strong', '', 'Live Answer: ' + (data.liveAnswer.title || 'Real-time Data')),
+            el('span', 'badge ok', data.liveAnswer.provider || 'live')
+          );
+          col.append(top, el('div', '', data.liveAnswer.summary));
+          liveLi.appendChild(col);
+          list.appendChild(liveLi);
+        }
+        if (items.length === 0 && !data.liveAnswer) {
           if (list) list.appendChild(el('li', 'list-item muted', 'No live results returned. ' + ((data.warnings || []).join(' ') || 'Try a different query.')));
         } else {
           for (const item of items) {
@@ -4249,15 +4267,19 @@ export function renderHtmlApp() {
             col.style.cssText = 'display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;';
             const row = el('div', 'row');
             row.style.cssText = 'justify-content:space-between;align-items:center;gap:8px;';
+            const titleWrap = el('div', 'row');
+            titleWrap.style.cssText = 'gap:8px;align-items:center;min-width:0;flex:1;';
             const a = el('a', '', item.title || item.url);
             a.href = item.url;
             a.target = '_blank';
             a.rel = 'noopener noreferrer';
             a.style.cssText = 'font-weight:700;color:var(--primary);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            titleWrap.appendChild(a);
+            if (item.provider) titleWrap.appendChild(el('span', 'badge', item.provider));
             const readBtn = el('button', 'secondary', 'Read Page');
             readBtn.type = 'button';
             readBtn.addEventListener('click', () => openBrowserUrl(item.url));
-            row.append(a, readBtn);
+            row.append(titleWrap, readBtn);
             const urlLine = el('div', 'muted', item.url);
             urlLine.style.cssText = 'font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
             col.append(row, urlLine);
@@ -4272,13 +4294,15 @@ export function renderHtmlApp() {
         }
         if (statusMsg) statusMsg.textContent = items.length + ' result(s) via ' + (data.provider || 'browser');
       } catch (err) {
-        if (statusMsg) statusMsg.textContent = 'Search error: ' + (err?.message || err);
-        showToast('Browser search failed: ' + (err?.message || err), 'err');
+        const msg = err?.name === 'AbortError' ? 'Search timed out after 15s' : (err?.message || err);
+        if (statusMsg) statusMsg.textContent = 'Search error: ' + msg;
+        showToast('Browser search failed: ' + msg, 'err');
       }
     }
 
     async function openBrowserUrl(url) {
-      const target = String(url || '').trim();
+      const raw = String(url || '').trim();
+      const target = /^https?:\\/\\//i.test(raw) ? raw : (/^[\\w-]+(\\.[\\w-]+)+(\\/.*)?$/i.test(raw) ? ('https://' + raw) : raw);
       const statusMsg = document.getElementById('browser-status-msg');
       const card = document.getElementById('browser-reader-card');
       const titleEl = document.getElementById('browser-reader-title');
@@ -4289,11 +4313,14 @@ export function renderHtmlApp() {
       if (!target) return;
       if (statusMsg) statusMsg.textContent = 'Fetching ' + target + '…';
       try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
         const res = await fetch('/api/browser/open', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: target }),
-        });
+          signal: ctrl.signal,
+        }).finally(() => clearTimeout(timer));
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
         if (card) card.style.display = 'block';
@@ -4314,8 +4341,9 @@ export function renderHtmlApp() {
         if (statusMsg) statusMsg.textContent = 'Loaded "' + (data.title || target) + '" via ' + (data.mode || 'http');
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } catch (err) {
-        if (statusMsg) statusMsg.textContent = 'Fetch error: ' + (err?.message || err);
-        showToast('Browser fetch failed: ' + (err?.message || err), 'err');
+        const msg = err?.name === 'AbortError' ? 'Page fetch timed out after 15s' : (err?.message || err);
+        if (statusMsg) statusMsg.textContent = 'Fetch error: ' + msg;
+        showToast('Browser fetch failed: ' + msg, 'err');
       }
     }
 

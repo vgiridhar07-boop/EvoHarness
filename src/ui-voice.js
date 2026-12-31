@@ -447,6 +447,7 @@ class EvoVoiceController {
     this.directAbortCtrl = null;
     this.directSentenceBuf = '';
     this.directSpeakingCount = 0;
+    this.directSpeakTimers = new Set();
     this.directPulseRms = 0;
     this.isOpen = false;
     this.isMinimized = false;
@@ -2891,7 +2892,16 @@ class EvoVoiceController {
       this.directPulseRms = 0.14 + Math.random() * 0.08;
       setTimeout(() => { this.directPulseRms = 0.05; }, 80);
     };
+    let finished = false;
+    let safetyTimer = null;
     const done = () => {
+      if (finished) return;
+      finished = true;
+      if (safetyTimer) {
+        clearTimeout(safetyTimer);
+        this.directSpeakTimers.delete(safetyTimer);
+        safetyTimer = null;
+      }
       this.directSpeakingCount = Math.max(0, this.directSpeakingCount - 1);
       this.audioPlayEnds += 1;
       if (this.directSpeakingCount === 0) {
@@ -2905,7 +2915,19 @@ class EvoVoiceController {
     };
     utter.onend = done;
     utter.onerror = done;
+    // Chrome speechSynthesis occasionally drops onend or pauses silently; watchdog guarantees recovery
+    const maxSpeakMs = Math.max(6000, Math.min(25000, clean.length * 100));
+    safetyTimer = setTimeout(() => {
+      if (finished) return;
+      console.warn('[EvoVoice] speechSynthesis watchdog fired after', maxSpeakMs, 'ms');
+      try { window.speechSynthesis.cancel(); } catch {}
+      done();
+    }, maxSpeakMs);
+    this.directSpeakTimers.add(safetyTimer);
     try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
       window.speechSynthesis.speak(utter);
     } catch (err) {
       console.warn('[EvoVoice] speechSynthesis.speak failed:', err);
@@ -2917,6 +2939,10 @@ class EvoVoiceController {
     if (this.directAbortCtrl) {
       try { this.directAbortCtrl.abort(); } catch (err) { console.debug('[EvoVoice] abort:', err?.message); }
       this.directAbortCtrl = null;
+    }
+    if (this.directSpeakTimers) {
+      for (const t of this.directSpeakTimers) clearTimeout(t);
+      this.directSpeakTimers.clear();
     }
     this.directSentenceBuf = '';
     this.directSpeakingCount = 0;
@@ -2940,6 +2966,22 @@ class EvoVoiceController {
 
     const ctrl = new AbortController();
     this.directAbortCtrl = ctrl;
+    let streamTimedOut = false;
+    let idleTimer = setTimeout(() => {
+      streamTimedOut = true;
+      try { ctrl.abort(); } catch {}
+    }, 20000);
+    const totalTimer = setTimeout(() => {
+      streamTimedOut = true;
+      try { ctrl.abort(); } catch {}
+    }, 45000);
+    const resetIdleTimer = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        streamTimedOut = true;
+        try { ctrl.abort(); } catch {}
+      }, 20000);
+    };
 
     const history = (this.store.getMessages() || [])
       .slice(-12)
@@ -2953,6 +2995,7 @@ class EvoVoiceController {
     const hotWindow = history.slice(-10).map((m) => ({ role: m.role, content: m.content }));
     void preset;
 
+    let reader = null;
     try {
       const resp = await fetch('/api/harness/stream', {
         method: 'POST',
@@ -2966,81 +3009,112 @@ class EvoVoiceController {
         }),
         signal: ctrl.signal,
       });
+      resetIdleTimer();
       if (!resp.ok || !resp.body) {
         const errText = await resp.text().catch(() => '');
         throw new Error(`HTTP ${resp.status}${errText ? ': ' + errText.slice(0, 140) : ''}`);
       }
 
-      const reader = resp.body.getReader();
+      reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let rawBuf = '';
       let eventName = 'message';
       let fullText = '';
 
+      const processLine = (line) => {
+        if (line === '') {
+          eventName = 'message';
+          return;
+        }
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+          return;
+        }
+        if (!line.startsWith('data:')) return;
+        const payloadStr = line.slice(5).trim();
+        if (!payloadStr) return;
+        let data;
+        try { data = JSON.parse(payloadStr); } catch { return; }
+        if (eventName === 'tool_call_start') {
+          this._setAgentState('tool_running', data.tool_name || 'Tool');
+          this.store.addRichCard({
+            card_type: 'tool_status',
+            title: data.tool_name || 'Tool',
+            payload: { tool_name: data.tool_name, status: 'running', summary: data.summary || `Running ${data.tool_name}...` },
+          });
+        } else if (eventName === 'tool_call_end') {
+          this.store.addRichCard({
+            card_type: 'tool_status',
+            title: data.tool_name || 'Tool',
+            payload: { tool_name: data.tool_name, status: data.status || 'done', summary: data.summary || `${data.tool_name} finished` },
+          });
+          if (this.directSpeakingCount === 0 && !this._isCancelledTurn(turnId)) {
+            this._setAgentState('thinking');
+          }
+        } else if (eventName === 'rich_card') {
+          this.store.addRichCard(data);
+        } else if (eventName === 'tool_approval_req') {
+          this._showApprovalCard(data);
+        } else if (eventName === 'ui_action' && data.action === 'navigate' && data.view) {
+          const b = window.__evoChatBridge;
+          if (b && typeof b.activateView === 'function') {
+            b.activateView(data.view);
+            if (data.view !== 'chat') this.minimize();
+          }
+        } else if (eventName === 'token' && data.text) {
+          if (this._isCancelledTurn(turnId)) return;
+          const delta = String(data.text);
+          fullText += delta;
+          this.lastAssistantSpokenText = fullText;
+          this.directSentenceBuf += delta;
+          try { this.store.appendAssistantDelta(delta, turnId); } catch (err) { console.warn('[EvoVoice] delta:', err); }
+          this._setCaption(fullText, false);
+          const m = this.directSentenceBuf.match(/^([\s\S]*?[.!?\n]+)\s*/);
+          if (m && m[1].trim()) {
+            this.directSentenceBuf = this.directSentenceBuf.slice(m[0].length);
+            this._speakBrowserSentence(m[1], turnId);
+          }
+        } else if (eventName === 'done') {
+          if (!fullText && data.final_text && !this._isCancelledTurn(turnId)) {
+            const ft = String(data.final_text);
+            fullText = ft;
+            this.lastAssistantSpokenText = ft;
+            this.directSentenceBuf += ft;
+            try { this.store.appendAssistantDelta(ft, turnId); } catch (err) { console.warn('[EvoVoice] done delta:', err); }
+            this._setCaption(ft, false);
+          }
+        } else if (eventName === 'error') {
+          throw new Error(data.message || data.error || data.code || 'Harness stream error');
+        }
+      };
+
       while (true) {
         const { value, done } = await reader.read();
+        resetIdleTimer();
         if (done) break;
         rawBuf += decoder.decode(value, { stream: true });
         const lines = rawBuf.split(/\r?\n/);
         rawBuf = lines.pop() || '';
         for (const line of lines) {
-          if (line.startsWith('event:')) {
-            eventName = line.slice(6).trim();
-          } else if (line.startsWith('data:')) {
-            const payloadStr = line.slice(5).trim();
-            if (!payloadStr) continue;
-            let data;
-            try { data = JSON.parse(payloadStr); } catch { continue; }
-            if (eventName === 'tool_call_start') {
-              this._setAgentState('tool_running', data.tool_name || 'Tool');
-              this.store.addRichCard({
-                card_type: 'tool_status',
-                title: data.tool_name || 'Tool',
-                payload: { tool_name: data.tool_name, status: 'running', summary: data.summary || `Running ${data.tool_name}...` },
-              });
-            } else if (eventName === 'tool_call_end') {
-              this.store.addRichCard({
-                card_type: 'tool_status',
-                title: data.tool_name || 'Tool',
-                payload: { tool_name: data.tool_name, status: data.status || 'done', summary: data.summary || `${data.tool_name} finished` },
-              });
-              if (this.directSpeakingCount === 0 && !this._isCancelledTurn(turnId)) {
-                this._setAgentState('thinking');
-              }
-            } else if (eventName === 'rich_card') {
-              this.store.addRichCard(data);
-            } else if (eventName === 'tool_approval_req') {
-              this._showApprovalCard(data);
-            } else if (eventName === 'ui_action' && data.action === 'navigate' && data.view) {
-              const b = window.__evoChatBridge;
-              if (b && typeof b.activateView === 'function') {
-                b.activateView(data.view);
-                if (data.view !== 'chat') this.minimize();
-              }
-            } else if (eventName === 'token' && data.text) {
-              if (this._isCancelledTurn(turnId)) return;
-              const delta = String(data.text);
-              fullText += delta;
-              this.lastAssistantSpokenText = fullText;
-              this.directSentenceBuf += delta;
-              try { this.store.appendAssistantDelta(delta, turnId); } catch (err) { console.warn('[EvoVoice] delta:', err); }
-              this._setCaption(fullText, false);
-              const m = this.directSentenceBuf.match(/^([\s\S]*?[.!?\n]+)\s*/);
-              if (m && m[1].trim()) {
-                this.directSentenceBuf = this.directSentenceBuf.slice(m[0].length);
-                this._speakBrowserSentence(m[1], turnId);
-              }
-            } else if (eventName === 'error') {
-              throw new Error(data.message || data.error || data.code || 'Harness stream error');
-            }
-          }
+          processLine(line);
         }
+      }
+      if (rawBuf.trim()) {
+        processLine(rawBuf.trim());
       }
 
       if (this.directSentenceBuf.trim() && !this._isCancelledTurn(turnId)) {
         const tail = this.directSentenceBuf.trim();
         this.directSentenceBuf = '';
         this._speakBrowserSentence(tail, turnId);
+      }
+      if (!fullText && !this._isCancelledTurn(turnId)) {
+        const fallback = "I couldn't find live data for that right now. Go ahead and ask another question.";
+        fullText = fallback;
+        this.lastAssistantSpokenText = fallback;
+        try { this.store.appendAssistantDelta(fallback, turnId); } catch {}
+        this._setCaption(fallback, false);
+        this._speakBrowserSentence(fallback, turnId);
       }
       if (fullText) {
         try { this.store.finalizeAssistant(fullText); } catch (err) { console.warn('[EvoVoice] finalize:', err); }
@@ -3049,17 +3123,40 @@ class EvoVoiceController {
         this._setAgentState('listening');
       }
     } catch (err) {
-      if (err?.name === 'AbortError') return;
-      console.warn('[EvoVoice] Direct harness/stream failed:', err);
+      if (err?.name === 'AbortError' && !streamTimedOut) return;
+      const msg = streamTimedOut
+        ? 'That took too long and timed out. Go ahead, I am listening.'
+        : String(err?.message || err);
+      console.warn('[EvoVoice] Direct harness/stream failed:', msg);
       this.showError({
-        title: 'Voice Reply Error',
-        message: String(err?.message || err),
+        title: streamTimedOut ? 'Response Timed Out' : 'Voice Reply Error',
+        message: msg,
         warn: true,
-        code: 'direct_llm_error',
+        code: streamTimedOut ? 'direct_timeout' : 'direct_llm_error',
       });
-      this._setAgentState('listening');
+      if (!this._isCancelledTurn(turnId)) {
+        const recovery = streamTimedOut ? "Sorry, that timed out. Go ahead, I'm listening." : '';
+        if (recovery) {
+          this._setCaption(recovery, false);
+          this._speakBrowserSentence(recovery, turnId);
+        } else {
+          this._setAgentState('listening');
+        }
+      }
     } finally {
+      clearTimeout(idleTimer);
+      clearTimeout(totalTimer);
+      if (reader) {
+        try { reader.cancel().catch(() => {}); } catch {}
+      }
       if (this.directAbortCtrl === ctrl) this.directAbortCtrl = null;
+      if (
+        this.activeTurnId === turnId &&
+        this.directSpeakingCount === 0 &&
+        (this.agentState === 'thinking' || this.agentState === 'tool_running')
+      ) {
+        this._setAgentState('listening');
+      }
     }
   }
 

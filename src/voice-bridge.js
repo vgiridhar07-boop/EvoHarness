@@ -165,9 +165,20 @@ const OBSIDIAN_SAVE_RE = /^(?:please\s+)?(?:remember\s+(?:that|this)?|save\s+(?:
 const SKILLS_MCP_INTENT_RE = /\b(?:skills?|ponytail|mcp|tools?|capabilit(?:y|ies)|plugins?|inventory|what\s+can\s+you\s+do|connected\s+servers?)\b/i;
 const REPOS_INTENT_RE = /\b(?:repositor(?:y|ies)|repos|reference\s+repos|awesome\s+skills|aas\s+skills|community\s+skills|all\s+skills\s+catalog|bundled\s+repos)\b/i;
 const BROWSER_INTENT_RE = /\b(?:browse|open\s+url|open\s+https?:|visit|fetch\s+(?:url|page|site|website)|read\s+(?:the\s+)?(?:page|url|website|webpage|article)|scrape|webpage|website|browser\s+tool)\b/i;
-const WEB_SEARCH_INTENT_RE = /\b(?:search\s+(?:the\s+)?(?:web|online|internet|browser)|google|look\s+up|find\s+online|live\s+(?:data|info|news|search))\b/i;
+const WEB_SEARCH_INTENT_RE = /\b(?:search\s+(?:the\s+)?(?:web|online|internet|browser)|browse\s+(?:the\s+)?(?:web|online|internet)\s+for|google|look\s+up|find\s+online|find\s+out|live\s+(?:data|info|news|search|price|score|weather|update|rate)|latest\s+(?:\w+\s+){0,2}(?:news|headlines?|updates?|info|version|release|price|score)|breaking\s+news|news\s+(?:today|about|on|for)|(?:the|any|some)\s+news\b|headlines?|current\s+(?:weather|temperature|price|rate|score|time|news|events?|status|version|ceo|president|prime\s+minister)|right\s+now|today'?s\s+(?:\w+\s+){0,2}(?:news|weather|price|rate|score|headlines?)|weather\s+(?:in|at|for|of|today|tomorrow)|temperature\s+(?:in|at|for|of)|forecast\s+(?:in|at|for|of)|(?:bitcoin|btc|ethereum|eth|solana|sol|dogecoin|doge|xrp|ripple|cardano|bnb|litecoin|crypto)\s*(?:price|rate|value|worth|today)?|stock\s+price|share\s+price|exchange\s+rate|\b(?:usd|eur|gbp|inr|jpy|cny|cad|aud|chf|sgd|aed|dollars?|euros?|pounds?|rupees?)\s+(?:to|in|into|vs\.?)\s+(?:usd|eur|gbp|inr|jpy|cny|cad|aud|chf|sgd|aed|dollars?|euros?|pounds?|rupees?)|who\s+won|match\s+score|what\s+happened)\b/i;
 const URL_EXTRACT_RE = /https?:\/\/[^\s<>"')]+/gi;
-const HARNESS_TOOL_TIMEOUT_MS = 45_000;
+const HARNESS_TOOL_TIMEOUT_MS = 12_000;
+const BROWSER_SEARCH_TIMEOUT_MS = 9_000;
+const ORCHESTRATOR_TIMEOUT_MS = 20_000;
+const LLM_STREAM_IDLE_TIMEOUT_MS = 18_000;
+
+function extractSearchQuery(utterance = '') {
+  const cleaned = String(utterance || '')
+    .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+|hey\s+|hi\s+)?(?:(?:search\s+(?:the\s+)?(?:web|online|internet|browser)\s+(?:for|about)?|google|look\s+up|find\s+(?:online|out)|check\s+(?:online|the\s+web|live)?|get\s+(?:me\s+)?(?:the\s+)?|give\s+me\s+(?:the\s+)?|tell\s+me\s+(?:the\s+)?|show\s+me\s+(?:the\s+)?|what(?:'s|\s+is|\s+are)\s+(?:the\s+)?)\s*)+/i, '')
+    .replace(/[?!.]+$/g, '')
+    .trim();
+  return cleaned.length >= 2 ? cleaned : String(utterance || '').trim();
+}
 const BRIDGE_TIER1_MAX_TURNS = 10;
 const BRIDGE_TIER2_MAX_CHARS = 2_200; // ~600 tokens max
 const BRIDGE_TIER3_MAX_ITEMS = 3;
@@ -1680,13 +1691,11 @@ export async function handleHarnessStream(req, res, deps = {}) {
       orchestrator?.browserAgent &&
       typeof orchestrator.browserAgent.search === 'function'
     ) {
-      const searchQuery = String(utterance)
-        .replace(/^(?:please\s+)?(?:search\s+(?:the\s+)?(?:web|online|internet|browser)\s+(?:for)?|google|look\s+up|find\s+online|live\s+(?:data|info|news|search)\s+(?:for|on|about)?)\s*/i, '')
-        .trim() || utterance;
+      const searchQuery = extractSearchQuery(utterance);
       emitSse(
         res,
         'tool_call_start',
-        { tool_name: 'browser-agent', summary: `Searching web for "${searchQuery.slice(0, 80)}"` },
+        { tool_name: 'browser-agent', summary: `Searching live web for "${searchQuery.slice(0, 80)}"` },
         secretsVault
       );
       toolsUsed.push('browser-agent');
@@ -1700,44 +1709,57 @@ export async function handleHarnessStream(req, res, deps = {}) {
         }
         const sr = await withTimeout(
           orchestrator.browserAgent.search(searchQuery, { limit: 5 }),
-          HARNESS_TOOL_TIMEOUT_MS,
+          BROWSER_SEARCH_TIMEOUT_MS,
           'browser-search'
         );
         const items = sr?.results || [];
+        const liveAnswer = sr?.liveAnswer || null;
         emitSse(
           res,
           'tool_call_end',
           {
             tool_name: 'browser-agent',
-            status: 'done',
-            summary: `Found ${items.length} live result(s) via ${sr.provider || 'browser'}`,
+            status: items.length > 0 || liveAnswer ? 'done' : 'error',
+            summary: liveAnswer
+              ? `Live answer via ${liveAnswer.provider}`
+              : items.length > 0
+                ? `Found ${items.length} live result(s) via ${sr.provider || 'browser'}`
+                : `No live results found for "${searchQuery.slice(0, 60)}"`,
           },
           secretsVault
         );
-        if (items.length > 0) {
+        if (items.length > 0 || liveAnswer) {
           emitSse(
             res,
             'rich_card',
             {
               card_type: 'link',
-              title: `Web Search (${items.length})`,
+              title: liveAnswer ? liveAnswer.title : `Web Search (${items.length})`,
               payload: {
-                items: items.map((i) => ({ title: i.title, url: i.url, provider: sr.provider })),
+                ...(liveAnswer ? { live_answer: liveAnswer.summary, provider: liveAnswer.provider } : {}),
+                items: items.map((i) => ({ title: i.title, url: i.url, provider: i.provider || sr.provider })),
               },
             },
             secretsVault
           );
-          toolFindings.push(
-            `Live web search (${sr.provider}) found ${items.length} result(s) for "${searchQuery}": ` +
-              items.slice(0, 3).map((i) => `${i.title}${i.snippet ? ` — ${i.snippet.slice(0, 110)}` : ''}`).join('; ')
-          );
+          if (liveAnswer) {
+            toolFindings.push(liveAnswer.summary);
+          } else {
+            toolFindings.push(
+              `Live web search (${sr.provider}) found ${items.length} result(s) for "${searchQuery}": ` +
+                items.slice(0, 3).map((i) => `${i.title}${i.snippet ? ` — ${i.snippet.slice(0, 110)}` : ''}`).join('; ')
+            );
+          }
         } else {
-          toolFindings.push(`Live web search for "${searchQuery}" returned 0 results.`);
+          const warnHint = Array.isArray(sr?.warnings) && sr.warnings.length > 0
+            ? ` (${sr.warnings[0]})`
+            : '';
+          toolFindings.push(`I couldn't find live results for "${searchQuery}" right now${warnHint}. Try rephrasing or checking the Browser tab.`);
         }
       } catch (err) {
         const errMsg = sanitize(err?.message || 'Browser search failed', secretsVault);
         emitSse(res, 'tool_call_end', { tool_name: 'browser-agent', status: 'error', summary: errMsg }, secretsVault);
-        toolFindings.push(`Live web search failed: ${errMsg}`);
+        toolFindings.push(`I couldn't retrieve live data for "${searchQuery}" right now (${errMsg}). Go ahead and ask another question or try again.`);
       }
     } else if (BROWSER_INTENT_RE.test(utterance) && extractedUrls.length === 0) {
       const info =
@@ -2043,14 +2065,18 @@ export async function handleHarnessStream(req, res, deps = {}) {
       );
       toolsUsed.push('harness-orchestrator');
       try {
-        const result = await orchestrator.run(
-          { objective: utterance },
-          {
-            intentResult,
-            localInventory,
-            skillResolution,
-            skipDiscovery: !skillResolution.shouldSearchExternalSkills,
-          }
+        const result = await withTimeout(
+          orchestrator.run(
+            { objective: utterance },
+            {
+              intentResult,
+              localInventory,
+              skillResolution,
+              skipDiscovery: !skillResolution.shouldSearchExternalSkills,
+            }
+          ),
+          ORCHESTRATOR_TIMEOUT_MS,
+          'harness-orchestrator'
         );
         const shortlist = result?.shortlist || [];
         emitSse(
@@ -2130,16 +2156,26 @@ export async function handleHarnessStream(req, res, deps = {}) {
         fetchImpl,
       });
 
+      const llmAbortCtrl = new AbortController();
+      const onParentAbort = () => llmAbortCtrl.abort();
+      abortController.signal.addEventListener('abort', onParentAbort, { once: true });
+      let llmIdleTimer = setTimeout(() => llmAbortCtrl.abort(new Error('LLM response timed out')), LLM_STREAM_IDLE_TIMEOUT_MS);
+      const resetLlmTimer = () => {
+        clearTimeout(llmIdleTimer);
+        llmIdleTimer = setTimeout(() => llmAbortCtrl.abort(new Error('LLM response timed out')), LLM_STREAM_IDLE_TIMEOUT_MS);
+      };
+
       try {
-        for await (const evt of adapter.stream({ messages, systemPrompt }, { signal: abortController.signal })) {
+        for await (const evt of adapter.stream({ messages, systemPrompt }, { signal: llmAbortCtrl.signal })) {
           if (clientClosed) break;
+          resetLlmTimer();
           if (evt.type === 'text_delta') {
             finalText += evt.text;
             emitSse(res, 'token', { text: evt.text }, secretsVault);
           } else if (evt.type === 'error') {
             const fallback =
               toolFindings.length > 0
-                ? `Here is what I found locally. ${toolFindings.join(' ')}`
+                ? toolFindings.join(' ')
                 : `I hit a provider error: ${sanitize(evt.message || 'LLM request failed', secretsVault)}. Check your API key in EvoHarness.`;
             emitSse(
               res,
@@ -2156,15 +2192,24 @@ export async function handleHarnessStream(req, res, deps = {}) {
             break;
           }
         }
+        if (!finalText && !clientClosed) {
+          finalText = toolFindings.length > 0
+            ? toolFindings.join(' ')
+            : "I didn't get a response back in time. Go ahead and ask again.";
+          sendTokens(finalText);
+        }
       } catch (err) {
         if (!clientClosed) {
           const fallback =
             toolFindings.length > 0
-              ? `Here is what I found locally. ${toolFindings.join(' ')}`
+              ? toolFindings.join(' ')
               : `I hit a provider error: ${sanitize(err?.message || 'LLM request failed', secretsVault)}.`;
           finalText = fallback;
           sendTokens(fallback);
         }
+      } finally {
+        clearTimeout(llmIdleTimer);
+        abortController.signal.removeEventListener('abort', onParentAbort);
       }
     } else if (toolFindings.length > 0) {
       finalText = toolFindings.join(' ');
