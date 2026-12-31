@@ -117,16 +117,18 @@ export default async function handler(req, res) {
 
   const method = String(req.method || 'GET').toUpperCase();
   const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+  const reqPath = String(req.url || '/').split('?')[0];
+  const needsWriteFlush = isMutation || reqPath === '/api/auth/google/callback';
 
   if (supabaseStore.enabled) {
-    // Always hydrate before handling (5s TTL cache on GET; force on mutations to avoid clobbering concurrent writes)
-    const hyd = await supabaseStore.hydrateAll({ force: isMutation });
+    // Always hydrate before handling (5s TTL cache on GET; force on mutations/OAuth callback to avoid clobbering concurrent writes)
+    const hyd = await supabaseStore.hydrateAll({ force: needsWriteFlush });
     if (hyd?.ok && !hyd.cached) {
       invalidateVaultIndex(vaultPath);
     }
   }
 
-  if (isMutation && supabaseStore.enabled) {
+  if (needsWriteFlush && supabaseStore.enabled) {
     const origEnd = res.end.bind(res);
     let ended = false;
     res.end = (...args) => {

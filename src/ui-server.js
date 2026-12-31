@@ -23,6 +23,15 @@ import {
 import { readAuditLog, redactSecrets, redactSensitiveData, ROLE_TOOL_ALLOWLISTS } from './security.js';
 import { renderHtmlApp } from './ui-client.js';
 import {
+  autoBindGoogleCapabilities,
+  buildGoogleAuthStart,
+  computeRedirectUri,
+  disconnectGoogleOAuth,
+  exchangeGoogleOAuthCallback,
+  getGoogleOAuthStatus,
+  saveGoogleOAuthConfig,
+} from './google-oauth.js';
+import {
   handleApprovalResponse,
   handleHarnessStream,
   handleMemoryFlush,
@@ -873,6 +882,128 @@ export function createUiServer(options = {}) {
         return respond(res, 200, data);
       }
 
+      // --- Official Google OAuth 2.0 + PKCE (MCP Servers & Skills Auto-Connect) ---
+      if (req.method === 'GET' && pathname === '/api/auth/google/status') {
+        const redirectUri = computeRedirectUri(req, host, activePort);
+        return respond(res, 200, getGoogleOAuthStatus({ secretsVault, marketplaceManager, redirectUri }));
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/google/config') {
+        const body = await readJsonBody(req);
+        try {
+          const saved = saveGoogleOAuthConfig(secretsVault, {
+            clientId: body?.clientId ?? body?.GOOGLE_CLIENT_ID,
+            clientSecret: body?.clientSecret ?? body?.GOOGLE_CLIENT_SECRET,
+          });
+          const redirectUri = computeRedirectUri(req, host, activePort);
+          return respond(res, 200, {
+            ok: true,
+            ...saved,
+            status: getGoogleOAuthStatus({ secretsVault, marketplaceManager, redirectUri }),
+          });
+        } catch (err) {
+          return respond(res, 400, { ok: false, error: err?.message || 'Failed to save Google OAuth config' });
+        }
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/start') {
+        const redirectUri = computeRedirectUri(req, host, activePort);
+        const servicesParam = reqUrl.searchParams.get('services') || 'profile,drive,gmail,calendar,docs,sheets,youtube';
+        const wantsJson =
+          reqUrl.searchParams.get('mode') === 'json' ||
+          String(req.headers?.accept || '').includes('application/json');
+        try {
+          const started = buildGoogleAuthStart({
+            secretsVault,
+            redirectUri,
+            services: servicesParam.split(',').filter(Boolean),
+          });
+          if (wantsJson) {
+            return respond(res, 200, { ok: true, ...started });
+          }
+          res.writeHead(302, { Location: started.authUrl, 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        } catch (err) {
+          if (wantsJson) {
+            return respond(res, 400, {
+              ok: false,
+              code: err?.code || 'GOOGLE_OAUTH_NOT_CONFIGURED',
+              error: err?.message || 'Google OAuth is not configured.',
+              redirectUri,
+              officialCredentialsUrl: 'https://console.cloud.google.com/apis/credentials',
+            });
+          }
+          res.writeHead(302, {
+            Location: `/?google_oauth=not_configured#settings`,
+            'Cache-Control': 'no-store',
+          });
+          res.end();
+          return;
+        }
+      }
+
+      if (req.method === 'GET' && pathname === '/api/auth/google/callback') {
+        const code = reqUrl.searchParams.get('code') || '';
+        const state = reqUrl.searchParams.get('state') || '';
+        const oauthErr = reqUrl.searchParams.get('error') || '';
+        if (oauthErr) {
+          res.writeHead(302, {
+            Location: `/?google_oauth=error&reason=${encodeURIComponent(oauthErr)}#settings`,
+            'Cache-Control': 'no-store',
+          });
+          res.end();
+          return;
+        }
+        try {
+          const result = await exchangeGoogleOAuthCallback({
+            code,
+            state,
+            secretsVault,
+            marketplaceManager,
+            auditLogPath,
+          });
+          res.writeHead(302, {
+            Location: `/?google_oauth=connected&bound=${result.autoBoundCapabilities.length}#settings`,
+            'Cache-Control': 'no-store',
+          });
+          res.end();
+          return;
+        } catch (err) {
+          const msg = String(err?.message || 'OAuth callback failed').slice(0, 140);
+          res.writeHead(302, {
+            Location: `/?google_oauth=error&reason=${encodeURIComponent(msg)}#settings`,
+            'Cache-Control': 'no-store',
+          });
+          res.end();
+          return;
+        }
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/google/connect-capabilities') {
+        const result = await autoBindGoogleCapabilities({
+          secretsVault,
+          marketplaceManager,
+          auditLogPath,
+        });
+        const redirectUri = computeRedirectUri(req, host, activePort);
+        return respond(res, 200, {
+          ok: true,
+          ...result,
+          status: getGoogleOAuthStatus({ secretsVault, marketplaceManager, redirectUri }),
+        });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/auth/google/disconnect') {
+        await disconnectGoogleOAuth({ secretsVault, auditLogPath });
+        const redirectUri = computeRedirectUri(req, host, activePort);
+        return respond(res, 200, {
+          ok: true,
+          disconnected: true,
+          status: getGoogleOAuthStatus({ secretsVault, marketplaceManager, redirectUri }),
+        });
+      }
+
       // --- Encrypted Secrets Vault ---
       if (req.method === 'GET' && pathname === '/api/secrets') {
         return respond(res, 200, {
@@ -1101,7 +1232,15 @@ export function createUiServer(options = {}) {
               payload.skillMd = `---\nname: ${safeName}\ndescription: ${safeDesc}\n---\n# ${safeName}\n\n${safeDesc}${srcLine}\n`;
             }
           }
-          const cap = await marketplaceManager.installCapability(payload);
+          let cap = await marketplaceManager.installCapability(payload);
+          const autoBind = await autoBindGoogleCapabilities({
+            secretsVault,
+            marketplaceManager,
+            auditLogPath,
+          });
+          if (autoBind.bound.includes(cap.id)) {
+            cap = marketplaceManager.getInstalled(cap.id) || cap;
+          }
           return respond(res, 200, cap);
         } catch (err) {
           return respond(res, 400, { error: err?.message || 'Install failed', code: err?.code });

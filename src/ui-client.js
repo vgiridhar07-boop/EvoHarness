@@ -2093,6 +2093,14 @@ export function renderHtmlApp() {
               <p class="muted" style="margin:0;">Loading voice pipeline settings…</p>
             </div>
           </div>
+          <div class="card" style="margin-bottom:16px;">
+            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <h2 style="margin:0;">Google OAuth &amp; MCP Auto-Connect</h2>
+              <span class="badge warn" id="settings-google-oauth-badge">Checking…</span>
+            </div>
+            <p class="muted" style="margin:0 0 12px;">Redirect to official Google sign-in using your real OAuth 2.0 Client ID &amp; Secret to automatically connect Google MCP servers and skills.</p>
+            <div id="settings-google-oauth-panel"></div>
+          </div>
           <div class="grid">
             <div class="card">
               <h2>API &amp; LLM Keys</h2>
@@ -2544,10 +2552,16 @@ export function renderHtmlApp() {
       <div class="tab-bar">
         <button class="ghost active" id="keys-tab-llm-btn"><span class="nav-icon" data-icon="cpu"></span><span>LLM Providers</span></button>
         <button class="ghost" id="keys-tab-api-btn"><span class="nav-icon" data-icon="key"></span><span>Integration Keys</span></button>
+        <button class="ghost" id="keys-tab-oauth-btn"><span class="nav-icon" data-icon="globe"></span><span>Google OAuth</span></button>
         <button class="ghost" id="keys-tab-voice-btn"><span class="nav-icon" data-icon="sliders"></span><span>Voice (STT &amp; TTS)</span></button>
       </div>
       <div id="keys-tab-llm">
         <ul class="list" id="vault-llm-list"></ul>
+      </div>
+      <div id="keys-tab-oauth" style="display:none;">
+        <div id="keys-google-oauth-panel">
+          <p class="muted" style="margin:0;">Loading Google OAuth status…</p>
+        </div>
       </div>
       <div id="keys-tab-voice" style="display:none;">
         <div id="keys-voice-panel" class="evo-voice-cfg-panel">
@@ -3222,20 +3236,25 @@ export function renderHtmlApp() {
     function switchKeysTab(tab) {
       const isLlm = tab === 'llm';
       const isApi = tab === 'api';
+      const isOauth = tab === 'oauth';
       const isVoice = tab === 'voice';
       document.getElementById('keys-tab-llm').style.display = isLlm ? 'block' : 'none';
       document.getElementById('keys-tab-api').style.display = isApi ? 'block' : 'none';
+      document.getElementById('keys-tab-oauth').style.display = isOauth ? 'block' : 'none';
       document.getElementById('keys-tab-voice').style.display = isVoice ? 'block' : 'none';
       document.getElementById('keys-tab-llm-btn').classList.toggle('active', isLlm);
       document.getElementById('keys-tab-api-btn').classList.toggle('active', isApi);
+      document.getElementById('keys-tab-oauth-btn').classList.toggle('active', isOauth);
       document.getElementById('keys-tab-voice-btn').classList.toggle('active', isVoice);
       if (isVoice) loadVoiceConfigUi();
+      else if (isOauth) loadGoogleOAuthUi();
       else loadSecretsVault();
     }
     document.getElementById('open-keys-btn').addEventListener('click', () => openKeysModal());
     document.getElementById('close-keys-btn').addEventListener('click', () => document.getElementById('keys-modal').classList.remove('open'));
     document.getElementById('keys-tab-llm-btn').addEventListener('click', () => switchKeysTab('llm'));
     document.getElementById('keys-tab-api-btn').addEventListener('click', () => switchKeysTab('api'));
+    document.getElementById('keys-tab-oauth-btn').addEventListener('click', () => switchKeysTab('oauth'));
     document.getElementById('keys-tab-voice-btn').addEventListener('click', () => switchKeysTab('voice'));
     document.getElementById('close-detail-btn').addEventListener('click', () => document.getElementById('detail-modal').classList.remove('open'));
 
@@ -6399,7 +6418,238 @@ export function renderHtmlApp() {
         if (capsEl) capsEl.textContent = 'Unable to load installed capabilities.';
       }
       loadVoiceConfigUi();
+      loadGoogleOAuthUi();
     }
+
+    let googleOAuthSelectedServices = new Set(['profile', 'drive', 'gmail', 'calendar', 'docs', 'sheets']);
+
+    function renderGoogleOAuthPanel(container, st) {
+      if (!container) return;
+      container.replaceChildren();
+      const wrap = el('div', '');
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:12px;';
+
+      // Official Google Cloud Links
+      const linksRow = el('div', 'row');
+      linksRow.style.cssText = 'gap:8px;flex-wrap:wrap;';
+      const mkOfficialLink = (label, href) => {
+        const a = el('a', 'chip', label + ' ↗');
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.style.textDecoration = 'none';
+        return a;
+      };
+      const urls = st.officialUrls || {};
+      if (urls.credentialsConsole) linksRow.appendChild(mkOfficialLink('1. Google OAuth Credentials', urls.credentialsConsole));
+      if (urls.consentScreen) linksRow.appendChild(mkOfficialLink('2. OAuth Consent Screen', urls.consentScreen));
+      if (urls.apiLibrary) linksRow.appendChild(mkOfficialLink('3. Enable Google APIs', urls.apiLibrary));
+      wrap.appendChild(linksRow);
+
+      // Copyable Authorized Redirect URI
+      const ruBox = el('div', 'row');
+      ruBox.style.cssText = 'gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2, #F8FAFC);';
+      ruBox.appendChild(el('span', 'muted', 'Authorized Redirect URI:'));
+      const ruCode = el('code', '', st.redirectUri || '');
+      ruCode.style.cssText = 'font-size:12px;word-break:break-all;flex:1;min-width:180px;';
+      const copyBtn = el('button', 'secondary', 'Copy URI');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard?.writeText(st.redirectUri || '').then(
+          () => showToast('Redirect URI copied.', 'ok'),
+          () => showToast('Copy failed — select the URI manually.', 'warn')
+        );
+      });
+      ruBox.append(ruCode, copyBtn);
+      wrap.appendChild(ruBox);
+
+      // Real OAuth Client ID & Secret form
+      const cfgCard = el('div', '');
+      cfgCard.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      const grid = el('div', 'grid');
+      const idIn = el('input', '');
+      idIn.type = 'text';
+      idIn.placeholder = st.clientIdMasked
+        ? ('Configured: ' + st.clientIdMasked + ' (paste to replace)')
+        : 'Real Client ID (*.apps.googleusercontent.com)';
+      const secIn = el('input', '');
+      secIn.type = 'password';
+      secIn.placeholder = st.configured
+        ? 'Client Secret saved (paste to rotate)'
+        : 'Real Google OAuth Client Secret';
+      grid.append(idIn, secIn);
+      const cfgActions = el('div', 'row');
+      cfgActions.style.cssText = 'gap:8px;flex-wrap:wrap;align-items:center;';
+      const saveCfgBtn = el('button', 'secondary', st.configured ? 'Update OAuth IDs' : 'Save OAuth IDs');
+      saveCfgBtn.type = 'button';
+      saveCfgBtn.addEventListener('click', async () => {
+        saveCfgBtn.disabled = true;
+        try {
+          const r = await fetch('/api/auth/google/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId: idIn.value.trim(), clientSecret: secIn.value.trim() }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+          idIn.value = '';
+          secIn.value = '';
+          showToast('Google OAuth Client IDs saved securely.', 'ok');
+          loadGoogleOAuthUi();
+        } catch (err) {
+          showToast(err?.message || 'Failed to save OAuth IDs', 'err');
+        } finally {
+          saveCfgBtn.disabled = false;
+        }
+      });
+      cfgActions.appendChild(saveCfgBtn);
+      cfgActions.appendChild(
+        el(
+          'span',
+          'muted',
+          st.configured
+            ? ('Source: ' + (st.source || 'vault') + ' · ready for official Google sign-in')
+            : 'Paste real OAuth 2.0 Web Client credentials from Google Cloud Console (or set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Vercel).'
+        )
+      );
+      cfgCard.append(grid, cfgActions);
+      wrap.appendChild(cfgCard);
+
+      // Service scope checkboxes
+      const svcRow = el('div', 'row');
+      svcRow.style.cssText = 'gap:10px;flex-wrap:wrap;align-items:center;';
+      for (const svc of st.services || []) {
+        if (svc.id === 'profile') continue;
+        const lbl = el('label', 'row');
+        lbl.style.cssText = 'gap:4px;font-size:12px;cursor:pointer;';
+        const cb = el('input', '');
+        cb.type = 'checkbox';
+        cb.checked = googleOAuthSelectedServices.has(svc.id);
+        cb.addEventListener('change', () => {
+          if (cb.checked) googleOAuthSelectedServices.add(svc.id);
+          else googleOAuthSelectedServices.delete(svc.id);
+        });
+        lbl.append(cb, el('span', '', svc.label));
+        svcRow.appendChild(lbl);
+      }
+      wrap.appendChild(svcRow);
+
+      // Action buttons: Connect with Google (official redirect) + Auto-Connect + Disconnect
+      const actRow = el('div', 'row');
+      actRow.style.cssText = 'gap:8px;flex-wrap:wrap;align-items:center;';
+      const connectBtn = el('button', 'primary', st.connected ? 'Reconnect with Google' : 'Connect with Google');
+      connectBtn.type = 'button';
+      connectBtn.disabled = !st.configured;
+      connectBtn.addEventListener('click', () => {
+        const svcs = Array.from(googleOAuthSelectedServices).join(',');
+        window.location.href = '/api/auth/google/start?services=' + encodeURIComponent(svcs);
+      });
+      actRow.appendChild(connectBtn);
+
+      if (st.connected) {
+        const syncBtn = el('button', 'secondary', 'Auto-Connect MCP/Skills');
+        syncBtn.type = 'button';
+        syncBtn.addEventListener('click', async () => {
+          syncBtn.disabled = true;
+          try {
+            const r = await fetch('/api/auth/google/connect-capabilities', { method: 'POST' });
+            const j = await r.json();
+            showToast('Auto-connected ' + (j.bound?.length || 0) + ' Google MCP/skill capability(ies).', 'ok');
+            loadGoogleOAuthUi();
+          } catch (err) {
+            showToast('Auto-connect failed: ' + (err?.message || err), 'err');
+          } finally {
+            syncBtn.disabled = false;
+          }
+        });
+        const discBtn = el('button', 'danger', 'Disconnect');
+        discBtn.type = 'button';
+        discBtn.addEventListener('click', async () => {
+          discBtn.disabled = true;
+          try {
+            await fetch('/api/auth/google/disconnect', { method: 'POST' });
+            showToast('Disconnected Google OAuth.', 'ok');
+            loadGoogleOAuthUi();
+          } catch (err) {
+            showToast('Disconnect failed: ' + (err?.message || err), 'err');
+          } finally {
+            discBtn.disabled = false;
+          }
+        });
+        actRow.append(syncBtn, discBtn);
+      }
+      wrap.appendChild(actRow);
+
+      // Connected account & auto-bound MCP/skills summary
+      if (st.connected) {
+        const info = el('div', 'muted', 'Connected as ' + (st.accountEmail || 'verified Google account') + (st.hasRefreshToken ? ' (auto-refresh enabled)' : '') + ' · ' + (st.scopes?.length || 0) + ' scope(s)');
+        info.style.fontSize = '12px';
+        wrap.appendChild(info);
+      }
+      const caps = Array.isArray(st.googleCapabilities) ? st.googleCapabilities : [];
+      if (caps.length > 0) {
+        const ul = el('ul', 'list');
+        for (const c of caps) {
+          const li = el('li', '');
+          li.append(el('strong', '', c.name + ' '), el('span', 'badge ' + (c.connected ? 'ok' : 'warn'), c.connected ? 'connected' : 'unbound'));
+          ul.appendChild(li);
+        }
+        wrap.appendChild(ul);
+      }
+      container.appendChild(wrap);
+    }
+
+    async function loadGoogleOAuthUi() {
+      const badge = document.getElementById('settings-google-oauth-badge');
+      const sPanel = document.getElementById('settings-google-oauth-panel');
+      const kPanel = document.getElementById('keys-google-oauth-panel');
+      try {
+        const res = await fetch('/api/auth/google/status', { cache: 'no-store' });
+        const st = await res.json();
+        if (badge) {
+          if (st.connected) {
+            badge.className = 'badge ok';
+            badge.textContent = 'Connected: ' + (st.accountEmail || 'Google');
+          } else if (st.configured) {
+            badge.className = 'badge accent';
+            badge.textContent = 'Ready to Connect';
+          } else {
+            badge.className = 'badge warn';
+            badge.textContent = 'OAuth IDs Needed';
+          }
+        }
+        renderGoogleOAuthPanel(sPanel, st);
+        renderGoogleOAuthPanel(kPanel, st);
+      } catch {
+        if (badge) {
+          badge.className = 'badge warn';
+          badge.textContent = 'Status unavailable';
+        }
+      }
+    }
+
+    (function handleGoogleOAuthReturnBanner() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const state = params.get('google_oauth');
+        if (!state) return;
+        if (state === 'connected') {
+          const bound = params.get('bound') || '0';
+          showToast('Google connected! Auto-bound ' + bound + ' MCP/skill capability(ies).', 'ok');
+        } else if (state === 'not_configured') {
+          showToast('Add your real Google OAuth Client ID & Secret from Google Cloud Console first.', 'warn');
+        } else if (state === 'error') {
+          showToast('Google OAuth failed: ' + (params.get('reason') || 'unknown error'), 'err');
+        }
+        params.delete('google_oauth');
+        params.delete('bound');
+        params.delete('reason');
+        const nextUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // ignore URL parse error
+      }
+    })();
 
     const VOICE_STT_OPTIONS = [
       { value: 'auto', label: 'Auto (Gemini BYOK → Browser)' },
