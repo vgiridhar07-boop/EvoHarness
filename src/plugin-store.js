@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { createSkillRegistry, parseSkillFrontmatter } from './skill-registry.js';
 import { createGitHubDiscovery } from './github-discovery.js';
 import { logAuditEvent, scanUntrustedInput } from './security.js';
+
+const PLUGIN_STORE_DIR = path.dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_BUNDLED_DATA_DIR = path.join(PLUGIN_STORE_DIR, 'data');
 
 export const DEFAULT_PLUGINS_CONFIG_PATH = 'plugins.config.json';
 export const DEFAULT_INSTALLED_SKILLS_DIR = 'skills/installed';
@@ -119,25 +124,78 @@ export class PluginStore {
     this.configPath = path.resolve(options.configPath ?? DEFAULT_PLUGINS_CONFIG_PATH);
     this.installedDir = path.resolve(options.installedDir ?? DEFAULT_INSTALLED_SKILLS_DIR);
     this.referencesDir = path.resolve(options.referencesDir ?? DEFAULT_REFERENCES_DIR);
+    this.dataDir = path.resolve(options.dataDir ?? DEFAULT_BUNDLED_DATA_DIR);
     this.auditLogPath = options.auditLogPath ?? 'logs/audit.jsonl';
     this.registryFactory = options.registryFactory ?? (() => createSkillRegistry());
     this.githubDiscovery = options.githubDiscovery ?? createGitHubDiscovery();
     this._aasIndexCache = null;
+    this._repoCatalogCache = null;
+  }
+
+  #loadRepositoriesCatalog() {
+    if (this._repoCatalogCache !== null) return this._repoCatalogCache;
+    const catPath = path.join(this.dataDir, 'repositories-catalog.json');
+    if (!fs.existsSync(catPath)) {
+      this._repoCatalogCache = [];
+      return this._repoCatalogCache;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(catPath, 'utf8'));
+      this._repoCatalogCache = Array.isArray(parsed?.repositories) ? parsed.repositories : [];
+    } catch {
+      this._repoCatalogCache = [];
+    }
+    return this._repoCatalogCache;
+  }
+
+  listRepositories(query = '') {
+    const q = String(query || '').trim().toLowerCase();
+    const hasLocalRefs = fs.existsSync(this.referencesDir);
+    const catalog = this.#loadRepositoriesCatalog();
+    const aasIndex = this.#loadAasIndex();
+    const repos = catalog
+      .filter((r) => !q || `${r.name} ${r.description} ${r.category} ${r.builtinSuite || ''}`.toLowerCase().includes(q))
+      .map((r) => ({
+        ...r,
+        localClonePresent: hasLocalRefs && fs.existsSync(path.join(this.referencesDir, r.name)),
+        accessMode: r.bundled
+          ? 'builtin'
+          : r.indexed
+            ? (hasLocalRefs && fs.existsSync(path.join(this.referencesDir, r.name)) ? 'local+index' : 'index+github')
+            : (hasLocalRefs && fs.existsSync(path.join(this.referencesDir, r.name)) ? 'local+github' : 'github'),
+      }));
+    return {
+      totalRepositories: catalog.length,
+      totalAasSkills: aasIndex.length,
+      hasLocalReferences: hasLocalRefs,
+      repositories: repos,
+    };
   }
 
   #loadAasIndex() {
     if (this._aasIndexCache !== null) return this._aasIndexCache;
-    const indexPath = path.join(this.referencesDir, 'agentic-awesome-skills', 'skills_index.json');
-    if (!fs.existsSync(indexPath)) {
-      this._aasIndexCache = [];
-      return this._aasIndexCache;
+    const localIndexPath = path.join(this.referencesDir, 'agentic-awesome-skills', 'skills_index.json');
+    if (fs.existsSync(localIndexPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(localIndexPath, 'utf8'));
+        this._aasIndexCache = Array.isArray(parsed) ? parsed : [];
+        return this._aasIndexCache;
+      } catch {
+        // fall through to bundled gzipped index
+      }
     }
-    try {
-      const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-      this._aasIndexCache = Array.isArray(parsed) ? parsed : [];
-    } catch {
-      this._aasIndexCache = [];
+    const bundledGzPath = path.join(this.dataDir, 'aas-skills-index.json.gz');
+    if (fs.existsSync(bundledGzPath)) {
+      try {
+        const inflated = zlib.gunzipSync(fs.readFileSync(bundledGzPath)).toString('utf8');
+        const parsed = JSON.parse(inflated);
+        this._aasIndexCache = Array.isArray(parsed) ? parsed : [];
+        return this._aasIndexCache;
+      } catch {
+        // ignore corrupt bundle
+      }
     }
+    this._aasIndexCache = [];
     return this._aasIndexCache;
   }
 
@@ -180,7 +238,8 @@ export class PluginStore {
             entry.source === 'karpathy' ||
             entry.source === 'untangle' ||
             entry.source === 'lifeos' ||
-            entry.source === 'vercel-skills'
+            entry.source === 'vercel-skills' ||
+            entry.source === 'voice'
         )
         .map((entry) => ({
           id: entry.id || entry.name,
@@ -263,7 +322,6 @@ export class PluginStore {
   }
 
   #scanReferences(query = '', limit = 50) {
-    if (!fs.existsSync(this.referencesDir)) return [];
     const results = [];
     const q = query.trim().toLowerCase();
 
@@ -308,9 +366,30 @@ export class PluginStore {
       }
     };
 
-    walk(this.referencesDir, 0);
+    const hasLocalRefs = fs.existsSync(this.referencesDir);
+    if (hasLocalRefs) {
+      walk(this.referencesDir, 0);
+    } else {
+      // Serverless parity: surface bundled repository catalog entries when local references/ isn't mounted
+      for (const repo of this.#loadRepositoriesCatalog()) {
+        if (q && !`${repo.name} ${repo.description} ${repo.category}`.toLowerCase().includes(q)) {
+          continue;
+        }
+        results.push({
+          name: repo.name,
+          source: 'repositories',
+          sourceUrl: repo.url,
+          description: repo.description,
+          content: `${repo.description}\n\nRepository: ${repo.url}\nSkills: ${repo.skillCount || 0}\nBundled builtin: ${repo.bundled ? 'yes' : 'no (index/GitHub)'}`,
+          category: repo.category || 'repository',
+          skillCount: repo.skillCount || 0,
+          bundled: Boolean(repo.bundled),
+          securityScan: scanUntrustedInput(repo.description),
+        });
+      }
+    }
 
-    // Query indexed agentic-awesome-skills (4,039 skills) without walking 47k+ files synchronously
+    // Query indexed agentic-awesome-skills (4,039 skills) from local clone or bundled gzip index
     const aasIndex = this.#loadAasIndex();
     if (aasIndex.length > 0) {
       const aasRoot = path.join(this.referencesDir, 'agentic-awesome-skills');
@@ -325,7 +404,7 @@ export class PluginStore {
           continue;
         }
         const relSkillPath = item.path ? `${item.path.replace(/\\/g, '/')}/SKILL.md` : '';
-        const fullSkillPath = relSkillPath ? path.resolve(aasRoot, relSkillPath) : '';
+        const fullSkillPath = relSkillPath && hasLocalRefs ? path.resolve(aasRoot, relSkillPath) : '';
         const safeRead =
           fullSkillPath &&
           fullSkillPath.startsWith(path.resolve(aasRoot) + path.sep) &&
@@ -333,11 +412,15 @@ export class PluginStore {
         const content = safeRead ? fs.readFileSync(fullSkillPath, 'utf8') : description;
         const { body } = parseSkillFrontmatter(content);
         const scan = scanUntrustedInput(content);
+        const githubRawUrl = relSkillPath
+          ? `https://raw.githubusercontent.com/sickn33/agentic-awesome-skills/main/${relSkillPath}`
+          : '';
 
         results.push({
           name,
           source: 'agentic-awesome-skills',
-          sourceUrl: `file://agentic-awesome-skills/${relSkillPath}`,
+          sourceUrl: safeRead ? `file://agentic-awesome-skills/${relSkillPath}` : (githubRawUrl || `https://github.com/sickn33/agentic-awesome-skills`),
+          remoteRawUrl: githubRawUrl || null,
           description,
           content: (body || content).slice(0, 4000),
           category,

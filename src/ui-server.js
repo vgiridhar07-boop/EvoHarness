@@ -516,6 +516,28 @@ export function createUiServer(options = {}) {
     const hasGithub = hasKeyInVaultOrEnv('GITHUB_TOKEN');
     const hasFirecrawl = hasKeyInVaultOrEnv('FIRECRAWL_API_KEY');
     const hasBrowserCdp = Boolean(envReadiness.CHROME_CDP_URL);
+    const browserInfo =
+      typeof orchestrator.browserAgent?.getModeInfo === 'function'
+        ? orchestrator.browserAgent.getModeInfo()
+        : {
+            isServerless: Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME),
+            activeMode: hasBrowserCdp ? 'cdp' : 'http',
+            cdpConfigured: hasBrowserCdp,
+            firecrawlConfigured: hasFirecrawl,
+            httpFallbackEnabled: true,
+            ready: true,
+          };
+    const browserDetail = browserInfo.remoteCdpConfigured
+      ? 'Remote CDP configured'
+      : browserInfo.cdpConfigured && !browserInfo.isServerless
+        ? 'CDP configured'
+        : browserInfo.firecrawlConfigured
+          ? 'Firecrawl + Web Reader ready'
+          : browserInfo.isServerless
+            ? 'Serverless Web Reader ready'
+            : browserInfo.httpFallbackEnabled
+              ? 'Playwright + Web Reader ready'
+              : 'Local adapter ready';
 
     const resources = [
       {
@@ -548,8 +570,11 @@ export function createUiServer(options = {}) {
       {
         id: 'browser',
         name: 'Browser / Playwright',
-        status: hasBrowserCdp ? 'connected' : 'ready',
-        detail: hasBrowserCdp ? 'CDP configured' : 'Local adapter ready',
+        status: browserInfo.ready ? (browserInfo.cdpConfigured ? 'connected' : 'ready') : 'error',
+        detail: browserDetail,
+        mode: browserInfo.activeMode,
+        availableModes: browserInfo.availableModes || [],
+        isServerless: browserInfo.isServerless,
       },
       {
         id: 'vault',
@@ -629,6 +654,8 @@ export function createUiServer(options = {}) {
         pluginStore,
         secretsVault,
         marketplaceManager,
+        connectorRegistry,
+        getDashboardPayload: buildDashboardPayload,
         auditLogPath: orchestrator.auditLogPath,
         port: activePort,
         approvalTimeoutMs: options.approvalTimeoutMs,
@@ -699,10 +726,25 @@ export function createUiServer(options = {}) {
 
       if (req.method === 'GET' && pathname === '/api/status') {
         const status = orchestrator.getStatus();
+        const browserMode =
+          typeof orchestrator.browserAgent?.getModeInfo === 'function'
+            ? orchestrator.browserAgent.getModeInfo()
+            : null;
+        const repoCatalog =
+          typeof pluginStore.listRepositories === 'function'
+            ? pluginStore.listRepositories()
+            : { totalRepositories: 0, totalAasSkills: 0, hasLocalReferences: false };
         return respond(res, 200, {
           status,
           manifest: orchestrator.manifest,
           envReadiness: getEnvReadiness(),
+          isServerless: Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME),
+          browser: browserMode,
+          repositories: {
+            totalRepositories: repoCatalog.totalRepositories,
+            totalAasSkills: repoCatalog.totalAasSkills,
+            hasLocalReferences: repoCatalog.hasLocalReferences,
+          },
           registry: orchestrator.registry.list().map((e) => ({
             name: e.name,
             kind: e.kind,
@@ -711,6 +753,75 @@ export function createUiServer(options = {}) {
             capabilities: e.capabilities,
           })),
         });
+      }
+
+      // --- Browser Tools (Playwright CDP / Managed / Firecrawl / Serverless Web Reader) ---
+      if (req.method === 'GET' && pathname === '/api/browser/status') {
+        const browserAgent = orchestrator.browserAgent;
+        const info =
+          typeof browserAgent?.getModeInfo === 'function'
+            ? browserAgent.getModeInfo()
+            : { ready: false, activeMode: 'unavailable', availableModes: [] };
+        return respond(res, 200, {
+          ok: Boolean(browserAgent),
+          ...info,
+          tabs: typeof browserAgent?.listTabs === 'function' ? browserAgent.listTabs() : [],
+        });
+      }
+
+      if (
+        req.method === 'POST' &&
+        (pathname === '/api/browser/open' || pathname === '/api/browser/snapshot' || pathname === '/api/browser/fetch')
+      ) {
+        const body = await readJsonBody(req);
+        const targetUrl = String(body?.url || '').trim();
+        if (!targetUrl) {
+          return respond(res, 400, { ok: false, error: 'url is required' });
+        }
+        const browserAgent = orchestrator.browserAgent;
+        if (!browserAgent) {
+          return respond(res, 503, { ok: false, error: 'BrowserAgent is not configured' });
+        }
+        try {
+          const fcKey =
+            secretsVault.getScopedEnv('firecrawl', ['FIRECRAWL_API_KEY']).FIRECRAWL_API_KEY ||
+            process.env.FIRECRAWL_API_KEY ||
+            '';
+          if (fcKey && !browserAgent.firecrawlApiKey) {
+            browserAgent.firecrawlApiKey = fcKey;
+          }
+          const nav = await browserAgent.open(targetUrl, { tabId: body?.tabId || null });
+          const snap = await browserAgent.snapshot(nav.tabId);
+          return respond(res, 200, {
+            ok: true,
+            mode: snap.mode || browserAgent.mode || 'unknown',
+            tabId: snap.tabId,
+            url: snap.url,
+            title: snap.title,
+            markdown: snap.markdown,
+            links: snap.links || [],
+            security: snap.security,
+            pausedForHuman: snap.pausedForHuman,
+            pauseReason: snap.pauseReason || nav.reason || null,
+          });
+        } catch (err) {
+          const code = err?.code === 'SSRF_BLOCKED' ? 400 : err?.code === 'CDP_UNAVAILABLE' ? 503 : 502;
+          return respond(res, code, {
+            ok: false,
+            code: err?.code || 'BROWSER_ERROR',
+            error: err?.message || 'Failed to open URL in browser tool',
+          });
+        }
+      }
+
+      // --- Repositories Catalog (All 16 reference repos + 4,039 indexed community skills) ---
+      if (req.method === 'GET' && pathname === '/api/repositories') {
+        const q = (reqUrl.searchParams.get('q') || '').trim();
+        const data =
+          typeof pluginStore.listRepositories === 'function'
+            ? pluginStore.listRepositories(q)
+            : { totalRepositories: 0, totalAasSkills: 0, hasLocalReferences: false, repositories: [] };
+        return respond(res, 200, data);
       }
 
       // --- Encrypted Secrets Vault ---

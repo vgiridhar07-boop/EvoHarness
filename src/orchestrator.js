@@ -84,6 +84,9 @@ export class HarnessOrchestrator {
         : new BrowserAgent({
             cdpUrl: options.cdpUrl,
             allowManagedFallback: Boolean(options.allowManagedFallback),
+            allowHttpFallback: options.allowHttpFallback ?? true,
+            firecrawlApiKey: options.firecrawlApiKey,
+            fetchImpl: options.fetchImpl,
             auditLogPath: this.auditLogPath,
           });
 
@@ -300,9 +303,13 @@ export class HarnessOrchestrator {
     if (shouldResearch) {
       if (researchSubtask) this.#markSubtask(plan, 't2-research', 'in_progress');
       try {
+        const extractedUrls =
+          Array.isArray(options.urls) && options.urls.length > 0
+            ? options.urls
+            : Array.from(new Set(String(objectiveText || '').match(/https?:\/\/[^\s<>"')]+/gi) || [])).slice(0, 5);
         researchReport = await this.researchEngine.research(researchQuery, {
           limit: options.researchLimit ?? 5,
-          urls: options.urls || [],
+          urls: extractedUrls,
           mcpToolName: options.mcpToolName,
         });
         toolCalls.push({ role: 'researcher', toolName: 'github_api', location: 'orchestrator.research' });

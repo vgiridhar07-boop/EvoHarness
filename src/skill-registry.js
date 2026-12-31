@@ -35,6 +35,10 @@ export const DEFAULT_VERCEL_SKILLS_DIR = path.join(
   DEFAULT_BUILTIN_SKILLS_DIR,
   'vercel-skills'
 );
+export const DEFAULT_VOICE_SKILLS_DIR = path.join(
+  DEFAULT_BUILTIN_SKILLS_DIR,
+  'voice'
+);
 
 /**
  * Parses YAML-like frontmatter from a SKILL.md file without external dependencies.
@@ -144,6 +148,7 @@ export class SkillRegistry {
     this.untangleSkillsDir = options.untangleSkillsDir ?? DEFAULT_UNTANGLE_SKILLS_DIR;
     this.lifeOsSkillsDir = options.lifeOsSkillsDir ?? DEFAULT_LIFEOS_SKILLS_DIR;
     this.vercelSkillsDir = options.vercelSkillsDir ?? DEFAULT_VERCEL_SKILLS_DIR;
+    this.voiceSkillsDir = options.voiceSkillsDir ?? DEFAULT_VOICE_SKILLS_DIR;
     this.entries = new Map();
     this.mcpTools = options.mcpTools ?? [];
     this.localTools = options.localTools ?? [];
@@ -161,6 +166,7 @@ export class SkillRegistry {
     this.loadUntangleSkills();
     this.loadLifeOsSkills();
     this.loadVercelSkills();
+    this.loadVoiceSkills();
     this.loadConfiguredTools();
     return this;
   }
@@ -377,6 +383,44 @@ export class SkillRegistry {
         description,
         license: frontmatter.license || 'MIT',
         capabilities: inferCapabilities(name, description),
+        installed: true,
+        requiresApproval: false,
+        compatible: true,
+      };
+      this.register(entry);
+      loaded.push(entry);
+    }
+    return loaded;
+  }
+
+  /**
+   * Loads built-in Voice Agent skills from src/skills/builtin/voice/*.
+   */
+  loadVoiceSkills() {
+    if (!this.voiceSkillsDir || !fs.existsSync(this.voiceSkillsDir)) {
+      return [];
+    }
+
+    const loaded = [];
+    for (const dirent of fs.readdirSync(this.voiceSkillsDir, { withFileTypes: true })) {
+      if (!dirent.isDirectory()) continue;
+      const skillFile = path.join(this.voiceSkillsDir, dirent.name, 'SKILL.md');
+      if (!fs.existsSync(skillFile)) continue;
+
+      const raw = fs.readFileSync(skillFile, 'utf8');
+      const { frontmatter } = parseSkillFrontmatter(raw);
+      const name = frontmatter.name || dirent.name;
+      if (this.entries.has(name)) continue;
+
+      const description = frontmatter.description || `Voice skill: ${name}`;
+      const entry = {
+        name,
+        kind: 'skill',
+        source: 'voice',
+        path: skillFile,
+        description,
+        license: frontmatter.license || 'MIT',
+        capabilities: Array.from(new Set(['voice', ...inferCapabilities(name, description)])),
         installed: true,
         requiresApproval: false,
         compatible: true,

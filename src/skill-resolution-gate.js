@@ -356,8 +356,11 @@ export function buildSkillResolutionPromptBlock(inventory = [], options = {}) {
   const configTools = inventory.filter((i) => i.status === 'needs_config');
   const prioritized = [
     ...readyTools.filter((i) => i.source === 'mcp' || i.source === 'installed'),
-    ...readyTools.filter((i) => i.source === 'inbuilt' && !String(i.origin).includes('lifeos')),
     ...configTools,
+    ...readyTools.filter((i) => i.source === 'inbuilt' && i.origin === 'local'),
+    ...readyTools.filter(
+      (i) => i.source === 'inbuilt' && i.origin !== 'local' && !String(i.origin).includes('lifeos')
+    ),
     ...readyTools.filter((i) => i.source === 'inbuilt' && String(i.origin).includes('lifeos')),
   ].slice(0, maxItems);
 

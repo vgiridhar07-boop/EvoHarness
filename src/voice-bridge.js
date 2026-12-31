@@ -7,7 +7,7 @@ import { createLLMProvider, getProviderCapabilities } from './llm-router.js';
 import { parseFrontmatter } from './obsidian-memory.js';
 import { DEFAULT_VOICE_CONFIG, STT_PROVIDERS, TTS_PROVIDERS } from './provider-catalog.js';
 import { LLM_PROVIDERS } from './secrets-vault.js';
-import { logAuditEvent, redactSecrets } from './security.js';
+import { logAuditEvent, readAuditLog, redactSecrets } from './security.js';
 import { evaluateSkillResolutionGate } from './skill-resolution-gate.js';
 
 const DEFAULT_VOICE_GATEWAY_URL = 'http://127.0.0.1:8001';
@@ -161,8 +161,37 @@ const HIGH_RISK_PATTERNS = [
 ];
 
 const OBSIDIAN_INTENT_RE = /\b(?:obsidian|vault|notes?|memory|memories|remember|recall|lessons?|past\s+tasks?|journal|saved\s+info)\b/i;
+const OBSIDIAN_SAVE_RE = /^(?:please\s+)?(?:remember\s+(?:that|this)?|save\s+(?:a\s+)?note(?:\s+that|\s+about|:)?|note\s+down|write\s+to\s+(?:obsidian|vault|memory))\s+(.+)/i;
 const SKILLS_MCP_INTENT_RE = /\b(?:skills?|ponytail|mcp|tools?|capabilit(?:y|ies)|plugins?|inventory|what\s+can\s+you\s+do|connected\s+servers?)\b/i;
+const REPOS_INTENT_RE = /\b(?:repositor(?:y|ies)|repos|reference\s+repos|awesome\s+skills|aas\s+skills|community\s+skills|all\s+skills\s+catalog|bundled\s+repos)\b/i;
+const BROWSER_INTENT_RE = /\b(?:browse|open\s+url|open\s+https?:|visit|fetch\s+(?:url|page|site|website)|read\s+(?:the\s+)?(?:page|url|website|webpage|article)|scrape|webpage|website|browser\s+tool)\b/i;
+const URL_EXTRACT_RE = /https?:\/\/[^\s<>"')]+/gi;
+const MARKETPLACE_INTENT_RE = /\b(?:marketplace|installed\s+(?:capabilities|plugins|mcp|skills)|catalog)\b/i;
+const STATUS_INTENT_RE = /\b(?:dashboard|system\s+status|health|audit\s+logs?|recent\s+activity|usage|token\s+usage|how\s+is\s+the\s+system|browser\s+status|env\s+readiness|active\s+agents?)\b/i;
 const RESEARCH_INTENT_RE = /\b(?:research|investigate|shortlist|search\s+github|github\s+repos?|internships?|scrape|crawl|browse\s+https?)\b/i;
+const UI_NAV_RULES = [
+  { view: 'dashboard', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?dashboard\b/i },
+  { view: 'chat', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?chat\b/i },
+  { view: 'agents', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?agents?\b/i },
+  { view: 'skills', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?skills?\b/i },
+  { view: 'marketplace', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?marketplace\b/i },
+  { view: 'vault', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?(?:vault|memory|obsidian)\b/i },
+  { view: 'audit', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?audit(?:\s+logs?)?\b/i },
+  { view: 'settings', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?(?:settings|keys|api\s+keys)\b/i },
+  { view: 'status', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?(?:system\s+)?status\b/i },
+];
+
+export const VOICE_INTERNAL_FEATURES = Object.freeze([
+  'browser-agent',
+  'obsidian-memory',
+  'skill-registry',
+  'repositories-catalog',
+  'marketplace',
+  'dashboard-status',
+  'harness-orchestrator',
+  'ui-navigator',
+  'approval-gate',
+]);
 
 function sanitize(value, secretsVault) {
   const first = redactSecrets(value);
@@ -653,6 +682,7 @@ function buildVoiceConfigPayload({ secretsVault, modelManager, port = 3456 } = {
     ws_url: wsUrl,
     gateway_configured: Boolean(gatewayUrl),
     mode,
+    features: VOICE_INTERNAL_FEATURES,
     active_provider: runtime?.providerId || null,
     active_model: runtime?.modelId || null,
     has_llm_key: Boolean(runtime?.apiKey || runtime?.allowKeyless),
@@ -1383,6 +1413,7 @@ export async function handleHarnessStream(req, res, deps = {}) {
     pluginStore,
     secretsVault,
     marketplaceManager,
+    getDashboardPayload,
     auditLogPath = 'logs/audit.jsonl',
     approvalTimeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS,
     fetchImpl = globalThis.fetch,
@@ -1535,8 +1566,146 @@ export async function handleHarnessStream(req, res, deps = {}) {
 
     const toolFindings = [];
 
-    // 3a. Obsidian Vault Search
-    if (OBSIDIAN_INTENT_RE.test(utterance)) {
+    // 3.0 UI Navigation action (switch views in EvoHarness when requested by voice)
+    for (const rule of UI_NAV_RULES) {
+      if (rule.regex.test(utterance)) {
+        emitSse(res, 'ui_action', { action: 'navigate', view: rule.view }, secretsVault);
+        toolFindings.push(`Opened the ${rule.view} view in EvoHarness.`);
+        break;
+      }
+    }
+
+    // 3a. Browser Tool (Playwright CDP / Firecrawl / Serverless SSRF-safe HTTP Web Reader)
+    const extractedUrls = Array.from(new Set(String(utterance).match(URL_EXTRACT_RE) || []));
+    const wantsBrowser =
+      extractedUrls.length > 0 &&
+      (BROWSER_INTENT_RE.test(utterance) || !RESEARCH_INTENT_RE.test(utterance));
+    if (wantsBrowser && orchestrator?.browserAgent) {
+      const targetUrl = extractedUrls[0];
+      emitSse(
+        res,
+        'tool_call_start',
+        { tool_name: 'browser-agent', summary: `Opening ${targetUrl}` },
+        secretsVault
+      );
+      toolsUsed.push('browser-agent');
+      try {
+        const fcKey =
+          secretsVault?.getScopedEnv?.('firecrawl', ['FIRECRAWL_API_KEY'])?.FIRECRAWL_API_KEY ||
+          process.env.FIRECRAWL_API_KEY ||
+          '';
+        if (fcKey && !orchestrator.browserAgent.firecrawlApiKey) {
+          orchestrator.browserAgent.firecrawlApiKey = fcKey;
+        }
+        const nav = await orchestrator.browserAgent.open(targetUrl);
+        const snap = await orchestrator.browserAgent.snapshot(nav.tabId);
+        const modeLabel = snap.mode || orchestrator.browserAgent.mode || 'browser';
+        const excerpt = String(snap.markdown || '').replace(/\s+/g, ' ').trim().slice(0, 520);
+        emitSse(
+          res,
+          'tool_call_end',
+          {
+            tool_name: 'browser-agent',
+            status: 'done',
+            summary: `Read "${snap.title || targetUrl}" via ${modeLabel}`,
+          },
+          secretsVault
+        );
+        emitSse(
+          res,
+          'rich_card',
+          {
+            card_type: 'link',
+            title: snap.title || targetUrl,
+            payload: {
+              url: snap.url || targetUrl,
+              label: snap.title || targetUrl,
+              mode: modeLabel,
+              excerpt: excerpt.slice(0, 260),
+              links_count: (snap.links || []).length,
+            },
+          },
+          secretsVault
+        );
+        toolFindings.push(
+          `Browser (${modeLabel}) opened ${snap.url || targetUrl}${snap.title ? ` titled "${snap.title}"` : ''}. Excerpt: ${excerpt || 'No readable text extracted.'}`
+        );
+      } catch (err) {
+        const errMsg = sanitize(err?.message || 'Browser tool failed', secretsVault);
+        emitSse(
+          res,
+          'tool_call_end',
+          { tool_name: 'browser-agent', status: 'error', summary: errMsg },
+          secretsVault
+        );
+        toolFindings.push(`Browser tool could not open ${targetUrl}: ${errMsg}`);
+      }
+    } else if (BROWSER_INTENT_RE.test(utterance) && extractedUrls.length === 0) {
+      const info =
+        typeof orchestrator?.browserAgent?.getModeInfo === 'function'
+          ? orchestrator.browserAgent.getModeInfo()
+          : { ready: false, activeMode: 'unavailable', availableModes: [] };
+      emitSse(res, 'tool_call_start', { tool_name: 'browser-agent', summary: 'Checking browser tool status' }, secretsVault);
+      toolsUsed.push('browser-agent');
+      emitSse(
+        res,
+        'tool_call_end',
+        {
+          tool_name: 'browser-agent',
+          status: info.ready ? 'done' : 'error',
+          summary: `Browser mode: ${info.activeMode} (${(info.availableModes || []).join(', ') || 'none'})`,
+        },
+        secretsVault
+      );
+      toolFindings.push(
+        `Browser tool is ready using mode "${info.activeMode}" (available: ${(info.availableModes || []).join(', ') || 'none'}). Give me a full URL starting with https:// and I can open and read it.`
+      );
+    }
+
+    // 3b. Obsidian Vault Save OR Search
+    const saveMatch = String(utterance).trim().match(OBSIDIAN_SAVE_RE);
+    if (saveMatch && orchestrator?.memory) {
+      const noteText = String(saveMatch[1] || '').trim();
+      if (noteText.length >= 3) {
+        emitSse(res, 'tool_call_start', { tool_name: 'obsidian-memory', summary: 'Saving note to Obsidian vault' }, secretsVault);
+        toolsUsed.push('obsidian-memory');
+        try {
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          const relPath = `04-Telemetry/voice-notes/${stamp}-${safeSessionSlug(session_id)}.md`;
+          const written = await orchestrator.memory.writeNote(relPath, {
+            title: noteText.slice(0, 60),
+            frontmatter: {
+              status: 'unverified',
+              channel: 'voice',
+              tags: ['voice', 'note'],
+            },
+            body: `# Voice Note\n\n${sanitize(noteText, secretsVault)}\n`,
+          });
+          invalidateVaultIndex(orchestrator.memory.vaultPath);
+          emitSse(
+            res,
+            'tool_call_end',
+            { tool_name: 'obsidian-memory', status: 'done', summary: `Saved to ${written.path}` },
+            secretsVault
+          );
+          emitSse(
+            res,
+            'rich_card',
+            {
+              card_type: 'tool_status',
+              title: 'Note Saved',
+              payload: { tool_name: 'obsidian-memory', status: 'done', summary: `Saved note: ${written.path}` },
+            },
+            secretsVault
+          );
+          toolFindings.push(`Saved your note to Obsidian at ${written.path}.`);
+        } catch (err) {
+          const errMsg = sanitize(err?.message || 'Vault write failed', secretsVault);
+          emitSse(res, 'tool_call_end', { tool_name: 'obsidian-memory', status: 'error', summary: errMsg }, secretsVault);
+          toolFindings.push(`Could not save note to Obsidian: ${errMsg}`);
+        }
+      }
+    } else if (OBSIDIAN_INTENT_RE.test(utterance)) {
       const vaultPath = orchestrator?.memory?.vaultPath || process.env.OBSIDIAN_VAULT_PATH || './vault';
       emitSse(res, 'tool_call_start', { tool_name: 'obsidian-memory', summary: 'Searching Obsidian vault notes' }, secretsVault);
       toolsUsed.push('obsidian-memory');
@@ -1581,7 +1750,46 @@ export async function handleHarnessStream(req, res, deps = {}) {
       }
     }
 
-    // 3b. Skill Registry / Ponytail / Connected MCP Schema Query
+    // 3c. Repositories Catalog (All 16 reference repos + 4,039 agentic-awesome-skills)
+    if (REPOS_INTENT_RE.test(utterance) && typeof pluginStore?.listRepositories === 'function') {
+      emitSse(
+        res,
+        'tool_call_start',
+        { tool_name: 'repositories-catalog', summary: 'Querying EvoHarness repositories catalog' },
+        secretsVault
+      );
+      toolsUsed.push('repositories-catalog');
+      const repoData = pluginStore.listRepositories('');
+      const sampleNames = repoData.repositories.slice(0, 8).map((r) => r.name).join(', ');
+      emitSse(
+        res,
+        'tool_call_end',
+        {
+          tool_name: 'repositories-catalog',
+          status: 'done',
+          summary: `${repoData.totalRepositories} repositories, ${repoData.totalAasSkills} indexed community skills`,
+        },
+        secretsVault
+      );
+      emitSse(
+        res,
+        'rich_card',
+        {
+          card_type: 'table',
+          title: `Repositories (${repoData.totalRepositories}) & Community Skills (${repoData.totalAasSkills})`,
+          payload: {
+            columns: ['Repository', 'Category', 'Access', 'Skills'],
+            rows: repoData.repositories.map((r) => [r.name, r.category, r.accessMode, String(r.skillCount || 0)]),
+          },
+        },
+        secretsVault
+      );
+      toolFindings.push(
+        `EvoHarness tracks ${repoData.totalRepositories} repositories including ${sampleNames}, plus ${repoData.totalAasSkills} indexed community skills from agentic-awesome-skills.`
+      );
+    }
+
+    // 3d. Skill Registry / Ponytail / Connected MCP Schema Query
     if (SKILLS_MCP_INTENT_RE.test(utterance)) {
       emitSse(
         res,
@@ -1625,7 +1833,102 @@ export async function handleHarnessStream(req, res, deps = {}) {
       );
     }
 
-    // 3c. Orchestrator / Research pipeline
+    // 3e. Marketplace / Installed Capabilities
+    if (MARKETPLACE_INTENT_RE.test(utterance)) {
+      emitSse(
+        res,
+        'tool_call_start',
+        { tool_name: 'marketplace', summary: 'Checking marketplace catalog and installed capabilities' },
+        secretsVault
+      );
+      toolsUsed.push('marketplace');
+      const installed = marketplaceManager?.listInstalled?.() || [];
+      const catalog = typeof pluginStore?.browseSources === 'function'
+        ? await pluginStore.browseSources({ source: 'catalog', query: '' })
+        : { items: [] };
+      emitSse(
+        res,
+        'tool_call_end',
+        {
+          tool_name: 'marketplace',
+          status: 'done',
+          summary: `${installed.length} installed, ${catalog.items.length} curated catalog entries`,
+        },
+        secretsVault
+      );
+      emitSse(
+        res,
+        'rich_card',
+        {
+          card_type: 'table',
+          title: 'Marketplace & Installed Capabilities',
+          payload: {
+            columns: ['Name', 'Type', 'Status'],
+            rows: installed.length > 0
+              ? installed.map((c) => [c.name, c.capabilityType, c.status])
+              : catalog.items.slice(0, 10).map((c) => [c.name, c.category, 'catalog']),
+          },
+        },
+        secretsVault
+      );
+      toolFindings.push(
+        `Marketplace has ${installed.length} installed capability(ies) and ${catalog.items.length} curated catalog entries available to browse.`
+      );
+    }
+
+    // 3f. Dashboard / System Status / Health / Audit Logs / Usage
+    if (STATUS_INTENT_RE.test(utterance)) {
+      emitSse(
+        res,
+        'tool_call_start',
+        { tool_name: 'dashboard-status', summary: 'Inspecting live EvoHarness status, health, and audit log' },
+        secretsVault
+      );
+      toolsUsed.push('dashboard-status');
+      const dash = typeof getDashboardPayload === 'function' ? await getDashboardPayload() : null;
+      const status = dash?.status || orchestrator?.getStatus?.() || {};
+      const browserInfo =
+        typeof orchestrator?.browserAgent?.getModeInfo === 'function'
+          ? orchestrator.browserAgent.getModeInfo()
+          : { activeMode: 'unknown' };
+      const recentEvents = readAuditLog(auditLogPath).slice(-5).reverse();
+      emitSse(
+        res,
+        'tool_call_end',
+        {
+          tool_name: 'dashboard-status',
+          status: 'done',
+          summary: `Health: ${dash?.health?.overall || 'healthy'}, ${status.skillsCount || 0} skills, ${status.auditEventCount || 0} audit events`,
+        },
+        secretsVault
+      );
+      emitSse(
+        res,
+        'rich_card',
+        {
+          card_type: 'table',
+          title: 'EvoHarness System Status',
+          payload: {
+            columns: ['Metric', 'Value'],
+            rows: [
+              ['Overall Health', dash?.health?.overall || 'healthy'],
+              ['Skills / Tools', `${status.skillsCount || 0} skills, ${status.toolsCount || 0} tools`],
+              ['Browser Mode', browserInfo.activeMode || 'unknown'],
+              ['Active Agents', `${dash?.agents?.active || 0} / ${dash?.agents?.total || 0}`],
+              ['Tasks Completed', String(dash?.tasks?.completed || 0)],
+              ['Audit Events', String(status.auditEventCount || recentEvents.length)],
+              ['Vault Keys', String(dash?.vaultKeysCount || 0)],
+            ],
+          },
+        },
+        secretsVault
+      );
+      toolFindings.push(
+        `System health is ${dash?.health?.overall || 'healthy'}. There are ${status.skillsCount || 0} skills, ${status.toolsCount || 0} core tools, browser mode is ${browserInfo.activeMode || 'unknown'}, and ${status.auditEventCount || 0} audit events recorded.`
+      );
+    }
+
+    // 3g. Orchestrator / Research pipeline
     const shouldRunOrchestrator =
       orchestrator &&
       typeof orchestrator.run === 'function' &&

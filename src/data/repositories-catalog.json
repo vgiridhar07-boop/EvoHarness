@@ -1,0 +1,168 @@
+{
+  "generatedAt": "2026-12-31T05:48:36.231Z",
+  "totalRepositories": 16,
+  "totalAasSkills": 4039,
+  "repositories": [
+    {
+      "name": "LifeOS",
+      "url": "https://github.com/danielmiessler/LifeOS",
+      "branch": "main",
+      "category": "workflow",
+      "description": "Intent-engineering AI Life Operating System shipping 97 reusable agent skills for planning, research, systems thinking, threat modeling, and workflows.",
+      "builtinSuite": "lifeos",
+      "skillCount": 97,
+      "bundled": true
+    },
+    {
+      "name": "agentic-awesome-skills",
+      "url": "https://github.com/sickn33/agentic-awesome-skills",
+      "branch": "main",
+      "category": "catalog",
+      "description": "AAS Core community library indexing 4,039+ reusable agent skills via skills_index.json for on-demand, security-scanned, approval-gated installation.",
+      "builtinSuite": null,
+      "skillCount": 4039,
+      "bundled": false,
+      "indexed": true
+    },
+    {
+      "name": "alphaevolve",
+      "url": "https://github.com/google-deepmind/alphaevolve",
+      "branch": "main",
+      "category": "evolution",
+      "description": "Evolutionary coding agent architecture inspiring Propose-Probe-Compose evaluation and mutation cycles.",
+      "builtinSuite": null,
+      "skillCount": 0,
+      "bundled": false
+    },
+    {
+      "name": "alphaevolve-on-googlecloud",
+      "url": "https://github.com/Google-Cloud-AI/alphaevolve-on-googlecloud",
+      "branch": "main",
+      "category": "evolution",
+      "description": "Google Cloud reference patterns and skills for evolutionary optimization pipelines.",
+      "builtinSuite": null,
+      "skillCount": 6,
+      "bundled": false
+    },
+    {
+      "name": "andrej-karpathy-skills",
+      "url": "https://github.com/multica-ai/andrej-karpathy-skills",
+      "branch": "main",
+      "category": "discipline",
+      "description": "Behavioral coding guidelines: Think Before Coding, Simplicity First, Surgical Changes, and Goal-Driven Execution.",
+      "builtinSuite": "karpathy",
+      "skillCount": 1,
+      "bundled": true
+    },
+    {
+      "name": "firecrawl",
+      "url": "https://github.com/firecrawl/firecrawl",
+      "branch": "main",
+      "category": "research",
+      "description": "Web scraping and crawling engine for clean markdown extraction and search.",
+      "builtinSuite": null,
+      "skillCount": 5,
+      "bundled": false
+    },
+    {
+      "name": "firecrawl-mcp-server",
+      "url": "https://github.com/firecrawl/firecrawl-mcp-server",
+      "branch": "main",
+      "category": "research",
+      "description": "Official Firecrawl MCP server for structured web scraping, crawling, and search.",
+      "builtinSuite": null,
+      "skillCount": 0,
+      "bundled": false
+    },
+    {
+      "name": "harness2",
+      "url": "https://github.com/google-research/harness2",
+      "branch": "main",
+      "category": "evolution",
+      "description": "8-component editable harness architecture with Propose-Probe-Compose.",
+      "builtinSuite": null,
+      "skillCount": 0,
+      "bundled": false
+    },
+    {
+      "name": "obsidian-local-rest-api",
+      "url": "https://github.com/coddingtonbear/obsidian-local-rest-api",
+      "branch": "main",
+      "category": "memory",
+      "description": "Local REST API plugin and MCP server for reading/writing Obsidian vaults.",
+      "builtinSuite": null,
+      "skillCount": 0,
+      "bundled": false
+    },
+    {
+      "name": "obsidian-skills",
+      "url": "https://github.com/obsidianmd/obsidian-skills",
+      "branch": "main",
+      "category": "memory",
+      "description": "Official Obsidian Agent Skills (markdown, bases, json-canvas, obsidian-cli, obsidian-headless, knap, defuddle).",
+      "builtinSuite": "obsidian",
+      "skillCount": 7,
+      "bundled": true
+    },
+    {
+      "name": "playwright",
+      "url": "https://github.com/microsoft/playwright",
+      "branch": "main",
+      "category": "browser",
+      "description": "Browser automation, CDP inspection, accessibility snapshots, and multi-tab control.",
+      "builtinSuite": null,
+      "skillCount": 9,
+      "bundled": false
+    },
+    {
+      "name": "ponytail",
+      "url": "https://github.com/DietrichGebert/ponytail",
+      "branch": "main",
+      "category": "discipline",
+      "description": "Lazy senior dev discipline: smallest complete change, review, audit, debt ledger, and task-to-PR.",
+      "builtinSuite": "ponytail",
+      "skillCount": 7,
+      "bundled": true
+    },
+    {
+      "name": "superpowers",
+      "url": "https://github.com/obra/superpowers",
+      "branch": "main",
+      "category": "workflow",
+      "description": "Agentic engineering workflows: brainstorming, planning, TDD, systematic debugging, subagents, worktrees, and verification.",
+      "builtinSuite": "superpowers",
+      "skillCount": 15,
+      "bundled": true
+    },
+    {
+      "name": "typescript-sdk",
+      "url": "https://github.com/modelcontextprotocol/typescript-sdk",
+      "branch": "main",
+      "category": "mcp",
+      "description": "Official Model Context Protocol TypeScript SDK (stdio, Streamable HTTP, SSE transports).",
+      "builtinSuite": null,
+      "skillCount": 2,
+      "bundled": false
+    },
+    {
+      "name": "untangle-codebase",
+      "url": "https://github.com/vgiridhar07-boop/EvoHarness",
+      "branch": "main",
+      "category": "workflow",
+      "description": "Whole-codebase refactoring skill to eliminate hidden links, needless coupling, and surplus complexity.",
+      "builtinSuite": "untangle",
+      "skillCount": 1,
+      "bundled": true
+    },
+    {
+      "name": "vercel-skills",
+      "url": "https://github.com/vercel-labs/skills",
+      "branch": "main",
+      "category": "workflow",
+      "description": "CLI for the open agent skills ecosystem (skills.sh) shipping the find-skills agent skill.",
+      "builtinSuite": "vercel-skills",
+      "skillCount": 1,
+      "bundled": true
+    }
+  ]
+}

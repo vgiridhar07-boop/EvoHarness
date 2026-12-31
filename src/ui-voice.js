@@ -2607,11 +2607,22 @@ class EvoVoiceController {
   respondToApproval(approved) {
     if (!this.pendingApproval) return;
     const approvalId = this.pendingApproval.approval_id;
-    this._sendJson({
-      type: 'tool_approval_res',
-      approval_id: approvalId,
-      approved: Boolean(approved),
-    });
+    const isApproved = Boolean(approved);
+    if (this.directMode) {
+      fetch('/api/harness/approval', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approval_id: approvalId, approved: isApproved }),
+      }).catch((err) => {
+        console.warn('[EvoVoice] direct approval POST failed:', err?.message || err);
+      });
+    } else {
+      this._sendJson({
+        type: 'tool_approval_res',
+        approval_id: approvalId,
+        approved: isApproved,
+      });
+    }
     this.pendingApproval = null;
     this.dom.approvalCard.classList.remove('is-visible');
   }
@@ -2827,18 +2838,19 @@ class EvoVoiceController {
     }
 
     const preset = this._getTonePreset(this.tone);
-    const systemPrompt =
-      `You are EvoHarness Live Voice. Tone: ${preset.name} (${preset.description}). ` +
-      'Speak naturally in crisp conversational sentences without reading raw markdown, code blocks, or URLs aloud. Keep replies concise and helpful.';
+    const hotWindow = history.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+    void preset;
 
     try {
-      const resp = await fetch('/api/voice/chat-stream', {
+      const resp = await fetch('/api/harness/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: history,
-          system_prompt: systemPrompt,
+          session_id: this.sessionId || 'voice-direct',
+          utterance: clean,
+          channel: 'voice',
           voice_tone: this.tone,
+          memory_context: { hot_window: hotWindow },
         }),
         signal: ctrl.signal,
       });
@@ -2867,7 +2879,33 @@ class EvoVoiceController {
             if (!payloadStr) continue;
             let data;
             try { data = JSON.parse(payloadStr); } catch { continue; }
-            if (eventName === 'token' && data.text) {
+            if (eventName === 'tool_call_start') {
+              this._setAgentState('tool_running', data.tool_name || 'Tool');
+              this.store.addRichCard({
+                card_type: 'tool_status',
+                title: data.tool_name || 'Tool',
+                payload: { tool_name: data.tool_name, status: 'running', summary: data.summary || `Running ${data.tool_name}...` },
+              });
+            } else if (eventName === 'tool_call_end') {
+              this.store.addRichCard({
+                card_type: 'tool_status',
+                title: data.tool_name || 'Tool',
+                payload: { tool_name: data.tool_name, status: data.status || 'done', summary: data.summary || `${data.tool_name} finished` },
+              });
+              if (this.directSpeakingCount === 0 && !this._isCancelledTurn(turnId)) {
+                this._setAgentState('thinking');
+              }
+            } else if (eventName === 'rich_card') {
+              this.store.addRichCard(data);
+            } else if (eventName === 'tool_approval_req') {
+              this._showApprovalCard(data);
+            } else if (eventName === 'ui_action' && data.action === 'navigate' && data.view) {
+              const b = window.__evoChatBridge;
+              if (b && typeof b.activateView === 'function') {
+                b.activateView(data.view);
+                if (data.view !== 'chat') this.minimize();
+              }
+            } else if (eventName === 'token' && data.text) {
               if (this._isCancelledTurn(turnId)) return;
               const delta = String(data.text);
               fullText += delta;
@@ -2881,7 +2919,7 @@ class EvoVoiceController {
                 this._speakBrowserSentence(m[1], turnId);
               }
             } else if (eventName === 'error') {
-              throw new Error(data.message || data.error || data.code || 'LLM stream error');
+              throw new Error(data.message || data.error || data.code || 'Harness stream error');
             }
           }
         }
@@ -2900,7 +2938,7 @@ class EvoVoiceController {
       }
     } catch (err) {
       if (err?.name === 'AbortError') return;
-      console.warn('[EvoVoice] Direct chat-stream failed:', err);
+      console.warn('[EvoVoice] Direct harness/stream failed:', err);
       this.showError({
         title: 'Voice Reply Error',
         message: String(err?.message || err),

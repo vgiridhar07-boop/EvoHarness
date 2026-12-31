@@ -49,6 +49,8 @@ function getServerlessUi() {
 
   const orchestrator = new HarnessOrchestrator({
     approvalPolicy: 'deny',
+    allowHttpFallback: true,
+    firecrawlApiKey: process.env.FIRECRAWL_API_KEY || '',
     auditLogPath,
     vaultPath,
     candidatesRoot,

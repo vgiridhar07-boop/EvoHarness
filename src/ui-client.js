@@ -4050,7 +4050,11 @@ export function renderHtmlApp() {
         } else if (cardType === 'table') {
           const body = el('div', 'evo-rich-card-body');
           const rows = Array.isArray(payload?.rows) ? payload.rows : (Array.isArray(payload) ? payload : []);
-          const headers = Array.isArray(payload?.headers) ? payload.headers : (rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]) ? Object.keys(rows[0]) : []);
+          const headers = Array.isArray(payload?.columns)
+            ? payload.columns
+            : Array.isArray(payload?.headers)
+              ? payload.headers
+              : (rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]) ? Object.keys(rows[0]) : []);
           if (headers.length || rows.length) {
             const table = document.createElement('table');
             if (headers.length) {
@@ -4075,15 +4079,43 @@ export function renderHtmlApp() {
           box.appendChild(body);
         } else if (cardType === 'link') {
           const body = el('div', 'evo-rich-card-body');
-          const href = String(payload?.url || payload?.href || (typeof payload === 'string' ? payload : ''));
-          if (/^https?:\\/\\//i.test(href)) {
-            const a = el('a', '', String(payload?.label || title || href));
-            a.href = href;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            body.appendChild(a);
+          if (Array.isArray(payload?.items) && payload.items.length > 0) {
+            const list = document.createElement('ul');
+            list.style.margin = '0';
+            list.style.paddingLeft = '18px';
+            for (const item of payload.items) {
+              const li = document.createElement('li');
+              const itemHref = String(item?.url || item?.href || '');
+              if (/^https?:\\/\\//i.test(itemHref)) {
+                const a = el('a', '', String(item?.title || item?.label || itemHref));
+                a.href = itemHref;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                li.appendChild(a);
+              } else {
+                li.textContent = String(item?.title || itemHref || '');
+              }
+              list.appendChild(li);
+            }
+            body.appendChild(list);
           } else {
-            body.textContent = href || title;
+            const href = String(payload?.url || payload?.href || (typeof payload === 'string' ? payload : ''));
+            if (/^https?:\\/\\//i.test(href)) {
+              const a = el('a', '', String(payload?.label || title || href));
+              a.href = href;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              body.appendChild(a);
+            } else {
+              body.textContent = href || title;
+            }
+            if (payload?.excerpt) {
+              const p = el('div', '', String(payload.excerpt));
+              p.style.marginTop = '6px';
+              p.style.fontSize = '12.5px';
+              p.style.color = '#475569';
+              body.appendChild(p);
+            }
           }
           box.appendChild(body);
         } else {
@@ -4114,6 +4146,9 @@ export function renderHtmlApp() {
           navBtn.click();
         }
         scrollChatToBottom(false);
+      },
+      activateView(view, opts = {}) {
+        activateView(view, opts);
       },
       scrollToBottom(smooth) {
         scrollChatToBottom(smooth !== false);

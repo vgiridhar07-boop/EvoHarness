@@ -42,6 +42,90 @@ const CAPTCHA_AUTH_PATTERNS = [
 
 const CONSEQUENTIAL_ACTION_PATTERN = /\b(submit|delete|remove|purchase|buy|pay|checkout|transfer|confirm|publish|deploy|destroy)\b/i;
 
+const MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+
+/**
+ * Validates that a URL targets a public HTTP(S) host and blocks loopback,
+ * link-local, metadata, and private RFC1918/ULA addresses (SSRF guard).
+ * @param {string} rawUrl
+ * @returns {{ safe: boolean, url?: string, reason?: string }}
+ */
+export function isSafePublicUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { safe: false, reason: 'URL is required' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { safe: false, reason: `Invalid URL: ${rawUrl}` };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { safe: false, reason: `Unsupported protocol: ${parsed.protocol}` };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return { safe: false, reason: 'Missing hostname' };
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80:')
+  ) {
+    return { safe: false, reason: `Blocked private/local host: ${host}` };
+  }
+  // Reject raw integer/hex IP encodings
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+    return { safe: false, reason: `Blocked numeric host encoding: ${host}` };
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [, a, b] = ipv4.map(Number);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return { safe: false, reason: `Blocked private IPv4 address: ${host}` };
+    }
+  }
+  return { safe: true, url: parsed.href };
+}
+
+function extractTitle(html = '') {
+  const m = String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return m ? m[1].replace(/\s+/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() : '';
+}
+
+function extractLinks(html = '', baseUrl = '', limit = 20) {
+  const out = [];
+  const seen = new Set();
+  const rx = /<a[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = rx.exec(html)) && out.length < limit) {
+    try {
+      const resolved = new URL(m[1].trim(), baseUrl).href;
+      if (!/^https?:\/\//i.test(resolved) || seen.has(resolved)) continue;
+      seen.add(resolved);
+      const label = m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      out.push({ url: resolved, label: label || resolved });
+    } catch {
+      // ignore invalid relative link
+    }
+  }
+  return out;
+}
+
 /**
  * Simple deterministic HTML-to-Markdown fallback when running outside a DOM
  * or when extracting clean markdown from page text/HTML.
@@ -70,7 +154,12 @@ export function htmlToCleanMarkdown(html = '') {
 export class BrowserAgent {
   constructor(options = {}) {
     this.cdpUrl = options.cdpUrl || process.env.CHROME_CDP_URL || DEFAULT_CDP_URL;
+    this.hasExplicitCdp = Boolean(options.cdpUrl || process.env.CHROME_CDP_URL);
     this.allowManagedFallback = Boolean(options.allowManagedFallback);
+    this.allowHttpFallback = Boolean(options.allowHttpFallback);
+    this.firecrawlApiKey = options.firecrawlApiKey ?? process.env.FIRECRAWL_API_KEY ?? '';
+    this.fetchImpl = options.fetchImpl || globalThis.fetch;
+    this.httpTimeoutMs = options.httpTimeoutMs ?? 15000;
     this.headless = options.headless ?? true;
     this.role = options.role || 'browser';
     this.auditLogPath = options.auditLogPath || 'logs/audit.jsonl';
@@ -84,11 +173,191 @@ export class BrowserAgent {
 
     this.browser = null;
     this.context = null;
-    this.mode = null; // 'cdp' | 'managed'
+    this.mode = null; // 'cdp' | 'managed' | 'firecrawl' | 'http'
     this.tabs = new Map(); // tabId -> Page
     this.activeTabId = null;
     this.nextTabSeq = 1;
     this.actionLogs = [];
+  }
+
+  getModeInfo() {
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    const hasFirecrawl = Boolean(this.firecrawlApiKey || process.env.FIRECRAWL_API_KEY);
+    const hasRemoteCdp = Boolean(this.hasExplicitCdp && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(this.cdpUrl));
+    const availableModes = [];
+    if (hasRemoteCdp || !isServerless) availableModes.push('cdp');
+    if (this.allowManagedFallback && !isServerless) availableModes.push('managed');
+    if (hasFirecrawl) availableModes.push('firecrawl');
+    if (this.allowHttpFallback) availableModes.push('http');
+    const activeBackend = this.mode
+      ? this.mode
+      : hasRemoteCdp
+        ? 'cdp'
+        : hasFirecrawl
+          ? 'firecrawl'
+          : this.allowHttpFallback
+            ? 'http'
+            : 'cdp';
+    return {
+      isServerless,
+      activeMode: activeBackend,
+      cdpConfigured: this.hasExplicitCdp,
+      remoteCdpConfigured: hasRemoteCdp,
+      firecrawlConfigured: hasFirecrawl,
+      httpFallbackEnabled: this.allowHttpFallback,
+      managedFallbackEnabled: this.allowManagedFallback,
+      availableModes,
+      ready: availableModes.length > 0,
+    };
+  }
+
+  #createHttpPage(initialUrl = '') {
+    let currentUrl = initialUrl;
+    let currentHtml = '';
+    let currentTitle = '';
+    let currentMarkdown = '';
+    let currentLinks = [];
+    let currentProvider = 'http';
+    const self = this;
+
+    const doFetch = async (url) => {
+      const check = isSafePublicUrl(url);
+      if (!check.safe) {
+        const err = new Error(`Browser HTTP reader blocked URL: ${check.reason}`);
+        err.code = 'SSRF_BLOCKED';
+        throw err;
+      }
+
+      // Prefer Firecrawl Scrape API when configured (renders JS SPAs on serverless)
+      const fcKey = self.firecrawlApiKey || process.env.FIRECRAWL_API_KEY || '';
+      if (fcKey && typeof self.fetchImpl === 'function') {
+        try {
+          const fcRes = await self.fetchImpl('https://api.firecrawl.dev/v1/scrape', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${fcKey}`,
+            },
+            body: JSON.stringify({ url: check.url, formats: ['markdown', 'html'] }),
+            signal: AbortSignal.timeout(self.httpTimeoutMs),
+          });
+          if (fcRes.ok) {
+            const payload = await fcRes.json();
+            const d = payload?.data || {};
+            currentUrl = d.metadata?.sourceURL || check.url;
+            currentHtml = typeof d.html === 'string' ? d.html : '';
+            currentTitle = String(d.metadata?.title || extractTitle(currentHtml) || currentUrl);
+            currentMarkdown = typeof d.markdown === 'string' && d.markdown.trim()
+              ? d.markdown.trim()
+              : htmlToCleanMarkdown(currentHtml);
+            currentLinks = extractLinks(currentHtml, currentUrl);
+            currentProvider = 'firecrawl';
+            self.mode = 'firecrawl';
+            return;
+          }
+        } catch {
+          // Fall through cleanly to direct SSRF-safe HTTP reader
+        }
+      }
+
+      let nextUrl = check.url;
+      let resp = null;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+        const hopCheck = isSafePublicUrl(nextUrl);
+        if (!hopCheck.safe) {
+          const err = new Error(`Redirect blocked by SSRF guard: ${hopCheck.reason}`);
+          err.code = 'SSRF_BLOCKED';
+          throw err;
+        }
+        resp = await self.fetchImpl(hopCheck.url, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {
+            'User-Agent': 'EvoHarness-BrowserReader/1.0 (+https://github.com/vgiridhar07-boop/EvoHarness)',
+            Accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5',
+          },
+          signal: AbortSignal.timeout(self.httpTimeoutMs),
+        });
+        if ([301, 302, 303, 307, 308].includes(resp.status)) {
+          const loc = resp.headers?.get?.('location');
+          if (!loc) break;
+          nextUrl = new URL(loc, hopCheck.url).href;
+          continue;
+        }
+        break;
+      }
+
+      if (!resp || !resp.ok) {
+        throw new Error(`HTTP ${resp?.status || 'ERR'} fetching ${check.url}`);
+      }
+
+      const contentType = String(resp.headers?.get?.('content-type') || '').toLowerCase();
+      const rawText = (await resp.text()).slice(0, MAX_HTTP_BODY_BYTES);
+      currentUrl = nextUrl;
+      currentProvider = 'http';
+      self.mode = 'http';
+
+      if (contentType.includes('application/json')) {
+        currentHtml = rawText;
+        currentTitle = `JSON: ${new URL(currentUrl).hostname}`;
+        currentMarkdown = '```json\n' + rawText.slice(0, 12000) + '\n```';
+        currentLinks = [];
+      } else if (contentType.includes('text/plain')) {
+        currentHtml = rawText;
+        currentTitle = new URL(currentUrl).hostname;
+        currentMarkdown = rawText.slice(0, 20000).trim();
+        currentLinks = [];
+      } else {
+        currentHtml = rawText;
+        currentTitle = extractTitle(rawText) || currentUrl;
+        currentMarkdown = htmlToCleanMarkdown(rawText).slice(0, 20000);
+        currentLinks = extractLinks(rawText, currentUrl);
+      }
+    };
+
+    return {
+      _isHttpFallback: true,
+      _provider: () => currentProvider,
+      _markdown: () => currentMarkdown,
+      _links: () => currentLinks,
+      url: () => currentUrl,
+      title: async () => currentTitle,
+      content: async () => currentHtml,
+      goto: async (url) => {
+        await doFetch(url);
+      },
+      click: async () => {
+        const err = new Error('Interactive click requires a live Playwright/CDP browser (set CHROME_CDP_URL to a remote CDP endpoint).');
+        err.code = 'INTERACTIVE_UNAVAILABLE';
+        throw err;
+      },
+      fill: async () => {
+        const err = new Error('Interactive fill requires a live Playwright/CDP browser (set CHROME_CDP_URL to a remote CDP endpoint).');
+        err.code = 'INTERACTIVE_UNAVAILABLE';
+        throw err;
+      },
+      screenshot: async () => {
+        const err = new Error('Screenshot capture requires a live Playwright/CDP browser (set CHROME_CDP_URL to a remote CDP endpoint).');
+        err.code = 'INTERACTIVE_UNAVAILABLE';
+        throw err;
+      },
+      accessibility: null,
+      close: async () => {},
+    };
+  }
+
+  #createHttpContext() {
+    const pages = [];
+    const self = this;
+    return {
+      pages: () => pages,
+      newPage: async () => {
+        const page = self.#createHttpPage();
+        pages.push(page);
+        return page;
+      },
+      cookies: async () => [],
+    };
   }
 
   _recordLog(entry) {
@@ -117,6 +386,12 @@ export class BrowserAgent {
     if (this.context) return { mode: this.mode, cdpUrl: this.cdpUrl };
 
     try {
+      const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+      const isLocalCdp = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(this.cdpUrl);
+      // On serverless without a remote CDP URL, skip slow localhost:9222 connection refusal
+      if (isServerless && isLocalCdp && this.allowHttpFallback) {
+        throw new Error('Localhost CDP is unavailable in serverless runtime');
+      }
       this.browser = await this.chromium.connectOverCDP(this.cdpUrl);
       const contexts = typeof this.browser.contexts === 'function' ? this.browser.contexts() : [];
       this.context = contexts[0] || (await this.browser.newContext({ acceptDownloads: true }));
@@ -130,30 +405,47 @@ export class BrowserAgent {
       });
       return { mode: 'cdp', cdpUrl: this.cdpUrl };
     } catch (cdpErr) {
-      if (!this.allowManagedFallback) {
-        const instructions = formatCdpLaunchInstructions(this.cdpUrl);
-        this._recordLog({
-          action: 'connect_cdp',
-          url: this.cdpUrl,
-          status: 'error',
-          details: { error: cdpErr?.message || String(cdpErr) },
-        });
-        const err = new Error(`${instructions}\nOriginal error: ${cdpErr?.message || cdpErr}`);
-        err.code = 'CDP_UNAVAILABLE';
-        err.instructions = instructions;
-        throw err;
+      if (this.allowManagedFallback) {
+        try {
+          this.browser = await this.chromium.launch({ headless: this.headless });
+          this.context = await this.browser.newContext({ acceptDownloads: true });
+          this.mode = 'managed';
+          this._syncExistingPages();
+          this._recordLog({
+            action: 'connect_managed_fallback',
+            status: 'ok',
+            details: { mode: 'managed', reason: cdpErr?.message || String(cdpErr) },
+          });
+          return { mode: 'managed', cdpUrl: this.cdpUrl };
+        } catch (managedErr) {
+          if (!this.allowHttpFallback) throw managedErr;
+          cdpErr = managedErr;
+        }
       }
 
-      this.browser = await this.chromium.launch({ headless: this.headless });
-      this.context = await this.browser.newContext({ acceptDownloads: true });
-      this.mode = 'managed';
-      this._syncExistingPages();
+      if (this.allowHttpFallback) {
+        this.browser = null;
+        this.context = this.#createHttpContext();
+        this.mode = (this.firecrawlApiKey || process.env.FIRECRAWL_API_KEY) ? 'firecrawl' : 'http';
+        this._recordLog({
+          action: 'connect_http_fallback',
+          status: 'ok',
+          details: { mode: this.mode, reason: cdpErr?.message || String(cdpErr) },
+        });
+        return { mode: this.mode, cdpUrl: this.cdpUrl };
+      }
+
+      const instructions = formatCdpLaunchInstructions(this.cdpUrl);
       this._recordLog({
-        action: 'connect_managed_fallback',
-        status: 'ok',
-        details: { mode: 'managed', reason: cdpErr?.message || String(cdpErr) },
+        action: 'connect_cdp',
+        url: this.cdpUrl,
+        status: 'error',
+        details: { error: cdpErr?.message || String(cdpErr) },
       });
-      return { mode: 'managed', cdpUrl: this.cdpUrl };
+      const err = new Error(`${instructions}\nOriginal error: ${cdpErr?.message || cdpErr}`);
+      err.code = 'CDP_UNAVAILABLE';
+      err.instructions = instructions;
+      throw err;
     }
   }
 
@@ -303,7 +595,12 @@ export class BrowserAgent {
     const url = typeof page.url === 'function' ? page.url() : '';
     const title = typeof page.title === 'function' ? await page.title() : '';
     const html = typeof page.content === 'function' ? await page.content() : '';
-    const markdown = htmlToCleanMarkdown(html);
+    const markdown =
+      typeof page._markdown === 'function' && page._markdown()
+        ? page._markdown()
+        : htmlToCleanMarkdown(html);
+    const links = typeof page._links === 'function' ? page._links() : extractLinks(html, url);
+    const provider = typeof page._provider === 'function' ? page._provider() : (this.mode || 'cdp');
     const accessibility =
       page.accessibility && typeof page.accessibility.snapshot === 'function'
         ? await page.accessibility.snapshot()
@@ -319,6 +616,7 @@ export class BrowserAgent {
       status: gate.paused ? 'paused_for_human' : 'ok',
       details: {
         title,
+        mode: provider,
         markdownLength: markdown.length,
         injectionRisk: injectionScan.riskLevel,
       },
@@ -328,7 +626,9 @@ export class BrowserAgent {
       tabId: resolvedTabId,
       url,
       title,
+      mode: provider,
       markdown: redactSecrets(markdown, this.extraSecrets),
+      links,
       accessibility,
       security: injectionScan,
       pausedForHuman: gate.paused,
