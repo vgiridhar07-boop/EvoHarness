@@ -394,12 +394,49 @@ function buildGeminiBody(request, capabilities) {
   return { body, useFallbackTools };
 }
 
+const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash'];
+
+function getGeminiModelCandidates(requestedModel) {
+  return Array.from(new Set([requestedModel, ...GEMINI_FALLBACK_MODELS].map((m) => String(m || '').trim()).filter(Boolean)));
+}
+
 function createGeminiAdapter(config) {
   const fetchImpl = config.fetchImpl || globalThis.fetch;
   const capabilities = getProviderCapabilities('google_gemini', config.capabilities);
   const baseUrl = String(config.baseUrl || LLM_PROVIDERS.google_gemini.defaultBaseUrl).replace(/\/+$/, '');
   const model = config.model || LLM_PROVIDERS.google_gemini.defaultModel;
   const name = config.name || 'Google Gemini';
+
+  async function postWithFallback(actionPath, body, signal) {
+    const candidates = getGeminiModelCandidates(body._requestedModel || model);
+    const payload = { ...body };
+    delete payload._requestedModel;
+    let lastErr = null;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      const sep = actionPath.includes('?') ? '&' : '?';
+      const endpoint = `${baseUrl}/models/${encodeURIComponent(candidate)}:${actionPath}${sep}key=${encodeURIComponent(config.apiKey)}`;
+      let res;
+      try {
+        res = await fetchImpl(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(config.headers || {}) },
+          body: JSON.stringify(payload),
+          signal,
+        });
+      } catch (err) {
+        throw normalizeFetchError(err, 'google_gemini', name);
+      }
+      if (res.ok) return { res, model: candidate };
+      const err = await readHttpError(res, 'google_gemini', name);
+      lastErr = err;
+      if ((res.status === 429 || res.status === 404) && i < candidates.length - 1) {
+        continue;
+      }
+      throw err;
+    }
+    throw lastErr;
+  }
 
   return {
     providerId: 'google_gemini',
@@ -412,19 +449,7 @@ function createGeminiAdapter(config) {
     async generate(request, { signal } = {}) {
       assertProviderKey(config);
       const { body, useFallbackTools } = buildGeminiBody(request, capabilities);
-      const endpoint = `${baseUrl}/models/${encodeURIComponent(request.model || model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
-      let res;
-      try {
-        res = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(config.headers || {}) },
-          body: JSON.stringify(body),
-          signal,
-        });
-      } catch (err) {
-        throw normalizeFetchError(err, 'google_gemini', name);
-      }
-      if (!res.ok) throw await readHttpError(res, 'google_gemini', name);
+      const { res } = await postWithFallback('generateContent', { ...body, _requestedModel: request.model || model }, signal);
 
       const raw = await res.json();
       const candidate = raw?.candidates?.[0];
@@ -473,23 +498,17 @@ function createGeminiAdapter(config) {
     async *stream(request, { signal } = {}) {
       assertProviderKey(config);
       const { body, useFallbackTools } = buildGeminiBody(request, capabilities);
-      const endpoint = `${baseUrl}/models/${encodeURIComponent(request.model || model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.apiKey)}`;
       let res;
       try {
-        res = await fetchImpl(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(config.headers || {}) },
-          body: JSON.stringify(body),
-          signal,
-        });
-      } catch (err) {
-        const norm = normalizeFetchError(err, 'google_gemini', name);
-        yield { type: 'error', code: norm.code, message: norm.message, providerId: 'google_gemini' };
-        return;
-      }
-      if (!res.ok) {
-        const norm = await readHttpError(res, 'google_gemini', name);
-        yield { type: 'error', code: norm.code, message: norm.message, status: norm.status, providerId: 'google_gemini' };
+        ({ res } = await postWithFallback('streamGenerateContent?alt=sse', { ...body, _requestedModel: request.model || model }, signal));
+      } catch (norm) {
+        yield {
+          type: 'error',
+          code: norm.code,
+          message: norm.message,
+          ...(norm.status ? { status: norm.status } : {}),
+          providerId: 'google_gemini',
+        };
         return;
       }
 

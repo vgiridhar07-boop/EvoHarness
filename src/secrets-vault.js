@@ -13,7 +13,7 @@ export const LLM_PROVIDERS = Object.freeze({
     category: 'google',
     adapter: 'gemini',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-4-neon',
+    defaultModel: 'gemini-3.5-flash-lite',
     apiKeyEnv: 'GEMINI_API_KEY',
   },
   xai: {
