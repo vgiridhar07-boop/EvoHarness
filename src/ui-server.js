@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { HarnessOrchestrator } from './orchestrator.js';
 import { ModelManager, UsageLimitsSchema } from './model-manager.js';
 import { PluginStore } from './plugin-store.js';
-import { API_KEY_PRESETS, createSecretsVault } from './secrets-vault.js';
+import { API_KEY_PRESETS, LLM_PROVIDERS, createSecretsVault } from './secrets-vault.js';
 import {
   CustomRegistryConnector,
   createDefaultConnectorRegistry,
@@ -601,6 +601,12 @@ export function createUiServer(options = {}) {
         return sendHtml(res, injectVoiceAssets(renderHtmlApp()));
       }
 
+      if (req.method === 'GET' && pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
       if (req.method === 'GET' && Object.prototype.hasOwnProperty.call(VOICE_STATIC_ASSETS, pathname)) {
         const asset = VOICE_STATIC_ASSETS[pathname];
         const filePath = path.join(UI_SERVER_SRC_DIR, asset.file);
@@ -1089,7 +1095,11 @@ export function createUiServer(options = {}) {
         if (chatRes?.delegateToOrchestrator) {
           const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
           const badge = secretsVault.getVaultBadgeSummary();
-          const hasLlmKey = badge.configuredLlmCount > 0;
+          const envDefaultProvider = Object.entries(LLM_PROVIDERS).find(
+            ([, preset]) => preset.apiKeyEnv && process.env[preset.apiKeyEnv]
+          );
+          const resolvedDefaultProvider = badge.defaultProvider || envDefaultProvider?.[0] || null;
+          const hasLlmKey = badge.configuredLlmCount > 0 || Boolean(envDefaultProvider);
           const intentResult = classifyIntent(lastUser, { hasLlmKey });
 
           // Layer 2: Inbuilt-First Capability Resolution Gate (strictly before external discovery)
@@ -1111,9 +1121,10 @@ export function createUiServer(options = {}) {
             (intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
               intentResult.intent === INTENT_TYPES.GENERAL_QA)
           ) {
-            // For general_qa when a default LLM key is configured, answer directly with that model (0 registry calls)
-            if (intentResult.intent === INTENT_TYPES.GENERAL_QA && hasLlmKey && badge.defaultProvider) {
-              const vaultCfg = secretsVault.getLlmRuntimeConfig(badge.defaultProvider);
+            // For general_qa when a default LLM key is configured (vault or env), answer directly with that model (0 registry calls)
+            if (intentResult.intent === INTENT_TYPES.GENERAL_QA && hasLlmKey && resolvedDefaultProvider) {
+              const vaultCfg = secretsVault.getLlmRuntimeConfig(resolvedDefaultProvider);
+              const preset = LLM_PROVIDERS[resolvedDefaultProvider];
               const prefixMap = {
                 google_gemini: 'gemini',
                 xai: 'xai',
@@ -1127,10 +1138,9 @@ export function createUiServer(options = {}) {
                 deepinfra: 'deepinfra',
                 huggingface: 'huggingface',
               };
-              const targetPrefix = prefixMap[badge.defaultProvider] || badge.defaultProvider;
-              const targetModelId = vaultCfg?.modelId
-                ? `${targetPrefix}:${vaultCfg.modelId}`
-                : null;
+              const targetPrefix = prefixMap[resolvedDefaultProvider] || resolvedDefaultProvider;
+              const targetModel = vaultCfg?.modelId || preset?.defaultModel;
+              const targetModelId = targetModel ? `${targetPrefix}:${targetModel}` : null;
               if (targetModelId) {
                 const direct = await modelManager.chatWithModel({
                   modelId: targetModelId,
