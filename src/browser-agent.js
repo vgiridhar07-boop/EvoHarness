@@ -301,7 +301,9 @@ function extractXmlTag(block = '', tag = '') {
   const rx = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([\\s\\S]*?))<\\/${tag}>`, 'i');
   const m = String(block).match(rx);
   if (!m) return '';
-  return decodeHtmlEntities((m[1] ?? m[2] ?? '').replace(/<[^>]+>/g, ' '))
+  return decodeHtmlEntities(m[1] ?? m[2] ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -839,7 +841,9 @@ export class BrowserAgent {
             signal: AbortSignal.timeout(Math.min(reqTimeoutMs, 4000)),
           });
           if (!resp.ok) throw new Error(`DDG Instant HTTP ${resp.status}`);
-          const data = await resp.json();
+          const rawJson = (await resp.text()).trim();
+          if (!rawJson) return [];
+          const data = JSON.parse(rawJson);
           const out = [];
           if (data?.AbstractText && data?.AbstractURL && isSafePublicUrl(data.AbstractURL).safe) {
             out.push({

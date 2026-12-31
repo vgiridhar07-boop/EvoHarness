@@ -414,7 +414,7 @@ test('parseRssResults unwraps Bing News redirect URLs and filters SSRF targets',
       <item>
         <title>AI Breakthrough</title>
         <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fexample.com%2fai-news&amp;mkt=en-in</link>
-        <description>Major update announced today.</description>
+        <description>&lt;a href="https://example.com/raw"&gt;Major update&lt;/a&gt; announced today.</description>
         <News:Source>Tech Daily</News:Source>
         <pubDate>Wed, 30 Dec 2026 20:18:00 GMT</pubDate>
       </item>
@@ -429,6 +429,7 @@ test('parseRssResults unwraps Bing News redirect URLs and filters SSRF targets',
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].url, 'https://example.com/ai-news');
   assert.equal(parsed[0].provider, 'bing-news');
+  assert.equal(parsed[0].snippet.includes('<a href'), false);
   assert.match(parsed[0].snippet, /Tech Daily/);
   assert.equal(normalizeBrowserUrl('nodejs.org'), 'https://nodejs.org');
 });
