@@ -1282,6 +1282,42 @@ export function createUiServer(options = {}) {
             (intentResult.intent === INTENT_TYPES.CONVERSATIONAL ||
               intentResult.intent === INTENT_TYPES.GENERAL_QA)
           ) {
+            // Answer live-data / browser-search queries directly via zero-key browser search even without an LLM key
+            const chatLiveDataRe = /\b(?:live\s+(?:data|info|news|price|score|weather|rate)|latest\s+(?:\w+\s+){0,2}(?:news|headlines?|price|score|release|version)|breaking\s+news|current\s+(?:weather|temperature|price|rate|score|news)|today'?s\s+(?:\w+\s+){0,2}(?:news|weather|price|rate|score)|weather\s+(?:in|at|for|of|today)|temperature\s+(?:in|at|for|of)|(?:bitcoin|btc|ethereum|eth|solana|sol|dogecoin|doge|xrp|crypto)\s+(?:price|rate|value|worth)|stock\s+price|share\s+price|exchange\s+rate|\b(?:usd|eur|gbp|inr|jpy|cny|cad|aud)\s+(?:to|in|into|vs\.?)\s+(?:usd|eur|gbp|inr|jpy|cny|cad|aud))\b/i;
+            if (
+              intentResult.intent === INTENT_TYPES.GENERAL_QA &&
+              chatLiveDataRe.test(lastUser) &&
+              orchestrator?.browserAgent &&
+              typeof orchestrator.browserAgent.search === 'function'
+            ) {
+              try {
+                const sr = await orchestrator.browserAgent.search(lastUser, { limit: 5 });
+                if (sr?.liveAnswer || (sr?.results || []).length > 0) {
+                  const replyText = sr.liveAnswer
+                    ? sr.liveAnswer.summary
+                    : `Live web search (${sr.provider}) found ${sr.results.length} result(s):\n` +
+                      sr.results.slice(0, 4).map((r) => `- [${r.title}](${r.url})${r.snippet ? ` — ${r.snippet.slice(0, 120)}` : ''}`).join('\n');
+                  return respond(res, 200, {
+                    ok: true,
+                    mode: 'chat_direct',
+                    intent: intentResult.intent,
+                    intentReason: 'live_browser_data',
+                    skillResolution,
+                    skillGateEvents,
+                    modelId: 'browser-agent',
+                    reply: replyText,
+                    liveAnswer: sr.liveAnswer || null,
+                    results: sr.results || [],
+                    needsLlmKey: false,
+                    marketplaceSession: null,
+                    orchestratorResult: null,
+                  });
+                }
+              } catch {
+                // fall through cleanly to standard chat reply
+              }
+            }
+
             // For general_qa when a default LLM key is configured (vault or env), answer directly with that model (0 registry calls)
             if (intentResult.intent === INTENT_TYPES.GENERAL_QA && hasLlmKey && resolvedDefaultProvider) {
               const vaultCfg = secretsVault.getLlmRuntimeConfig(resolvedDefaultProvider);

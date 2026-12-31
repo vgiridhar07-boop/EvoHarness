@@ -192,8 +192,8 @@
 
 /* --- Top Header & Drag Pill --- */
 .evo-voice-header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 12px;
   min-height: 44px;
@@ -204,6 +204,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -213,6 +214,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -1491,12 +1493,18 @@
 }
 
 /* --- Mobile / Narrow Viewport --- */
+@media (max-width: 960px) {
+  .evo-voice-drag-hint {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .evo-voice-shell {
     padding: 12px 14px 20px;
   }
   .evo-voice-header {
-    grid-template-columns: auto 1fr auto;
+    gap: 8px;
   }
   .evo-voice-gw-label {
     display: none;

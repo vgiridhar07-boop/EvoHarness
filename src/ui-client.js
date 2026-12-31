@@ -312,15 +312,16 @@ export function renderHtmlApp() {
     /* Main Shell */
     .main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
     .topbar {
-      height: 56px;
+      min-height: 56px;
       flex-shrink: 0;
-      padding: 0 24px;
+      padding: 8px 24px;
       border-bottom: 1px solid var(--border);
       background: var(--surface);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      flex-wrap: nowrap;
     }
     .topbar-title {
       font-family: var(--font-display);
@@ -1607,9 +1608,9 @@ export function renderHtmlApp() {
     .usage-ring-pct { font-size: 17px; font-weight: 700; color: #0F172A; line-height: 1.1; }
     .usage-ring-sub { font-size: 10px; color: #64748B; font-weight: 500; }
     .usage-metrics { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-    .usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; flex-wrap: nowrap; }
-    .usage-row-lbl { display: inline-flex; align-items: center; gap: 6px; color: #64748B; font-weight: 500; white-space: nowrap; min-width: 0; }
-    .usage-row-val { color: #0F172A; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .usage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; flex-wrap: nowrap; min-width: 0; }
+    .usage-row-lbl { display: inline-flex; align-items: center; gap: 6px; color: #64748B; font-weight: 500; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+    .usage-row-val { color: #0F172A; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
     .usage-chart { width: 100%; height: 76px; display: block; }
     .agent-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
     .agent-tile {
@@ -1818,6 +1819,7 @@ export function renderHtmlApp() {
     }
     .profile-card.is-default { border-color: #2563EB; background: #F8FAFF; }
     .hier-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 1080px) { .search-kbd { display: none; } }
     @media (max-width: 960px) { .hier-grid-2 { grid-template-columns: 1fr; } }
     @media (max-width: 1160px) {
       .dash-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1899,18 +1901,18 @@ export function renderHtmlApp() {
 
     <main class="main">
       <header class="topbar">
-        <div class="row" style="flex:1;min-width:0;gap:14px;">
-          <span class="topbar-title" id="topbar-title" style="white-space:nowrap;">Dashboard</span>
+        <div class="row" style="flex:1;min-width:0;gap:14px;flex-wrap:nowrap;">
+          <span class="topbar-title" id="topbar-title" style="white-space:nowrap;flex-shrink:0;">Dashboard</span>
           <div class="global-search-wrap" id="global-search-wrap">
             <div class="global-search-box">
               <span class="nav-icon" data-icon="search"></span>
-              <input id="global-search-input" type="text" placeholder="Search agents, tasks, or skills..." autocomplete="off" aria-label="Search agents, tasks, or skills" />
+              <input id="global-search-input" type="text" placeholder="Search agents, tasks, skills..." autocomplete="off" aria-label="Search agents, tasks, or skills" />
               <span class="search-kbd">Ctrl + K</span>
             </div>
             <div class="global-search-dropdown" id="global-search-dropdown"></div>
           </div>
         </div>
-        <div class="row" style="gap:10px;">
+        <div class="row" style="gap:10px;flex-wrap:nowrap;flex-shrink:0;">
           <button type="button" class="health-pill" id="topbar-health-pill" aria-label="View system health status" data-tooltip="Open System Status" data-tooltip-pos="bottom"><span class="status-dot healthy" id="topbar-health-dot"></span><span id="topbar-health-text">Healthy</span></button>
           <button class="icon-btn notif-btn" id="topbar-notif-btn" data-tooltip="Pending alerts &amp; audit events" data-tooltip-pos="bottom" aria-label="Notifications">
             <span class="nav-icon" data-icon="bell"></span>
@@ -5109,7 +5111,11 @@ export function renderHtmlApp() {
       const data = await res.json();
       const list = document.getElementById('vault-list');
       list.replaceChildren();
-      for (const file of data.files || []) {
+      const files = data.files || [];
+      if (files.length === 0) {
+        list.appendChild(el('li', 'muted', 'No notes saved yet. Voice sessions and saved notes will appear here.'));
+      }
+      for (const file of files) {
         const li = el('li');
         const btn = iconBtn('file', file, 'ghost');
         btn.addEventListener('click', async () => {
@@ -5724,7 +5730,7 @@ export function renderHtmlApp() {
           metrics.appendChild(r);
         };
         addUsageRow('database', 'API Requests', formatCompactNum(u.total?.requests || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
-        addUsageRow('box', 'Tokens Consumed', formatCompactNum(u.total?.totalTokens || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
+        addUsageRow('box', 'Tokens', formatCompactNum(u.total?.totalTokens || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
         addUsageRow('alertCircle', 'Errors', String(u.total?.errors || 0), () => activateView('audit', { auditFilter: 'errors', auditDate: '' }));
         split.appendChild(metrics);
         usageBody.appendChild(split);
@@ -6342,25 +6348,55 @@ export function renderHtmlApp() {
     }
 
     async function loadSettingsView() {
+      const keysEl = document.getElementById('settings-keys-summary');
+      const usageEl = document.getElementById('settings-usage-summary');
+      const capsEl = document.getElementById('settings-caps-summary');
+      const rList = document.getElementById('settings-runtime-list');
       try {
-        const [secRes, dashRes, instRes] = await Promise.all([
-          fetch('/api/secrets'),
-          fetch('/api/dashboard'),
-          fetch('/api/marketplace/installed'),
+        const [secSettled, dashSettled, instSettled] = await Promise.allSettled([
+          fetch('/api/secrets').then((r) => r.json()),
+          fetch('/api/dashboard').then((r) => r.json()),
+          fetch('/api/marketplace/installed').then((r) => r.json()),
         ]);
-        const sec = await secRes.json();
-        const d = await dashRes.json();
-        const inst = await instRes.json();
-        document.getElementById('settings-keys-summary').textContent = (sec.badge?.totalConfigured || 0) + ' key(s) configured in encrypted vault.';
-        document.getElementById('settings-usage-summary').textContent = (d.usage?.today?.requests || 0) + ' / ' + (d.usage?.limits?.dailyRequests || 500) + ' daily requests used.';
-        document.getElementById('settings-caps-summary').textContent = (inst.capabilities || []).length + ' marketplace capability/capabilities installed.';
-        const rList = document.getElementById('settings-runtime-list');
-        rList.replaceChildren();
-        rList.appendChild(el('li', 'num', 'Ponytail mode: ' + (d.ponytailMode || 'full')));
-        rList.appendChild(el('li', 'vault-path', 'Vault: ' + (d.status?.vaultPath || '')));
-        rList.appendChild(el('li', 'num', 'Skills loaded: ' + (d.status?.skillsCount ?? 0)));
+        if (keysEl) {
+          if (secSettled.status === 'fulfilled') {
+            const total = secSettled.value?.badge?.totalConfigured || 0;
+            const mode = secSettled.value?.persistence?.mode || 'local';
+            keysEl.textContent = total + ' key(s) configured (' + mode + ' storage).';
+          } else {
+            keysEl.textContent = 'Unable to load vault summary.';
+          }
+        }
+        if (usageEl) {
+          if (dashSettled.status === 'fulfilled') {
+            const d = dashSettled.value;
+            usageEl.textContent = (d.usage?.today?.requests || 0) + ' / ' + (d.usage?.limits?.dailyRequests || 500) + ' daily requests used.';
+          } else {
+            usageEl.textContent = 'Unable to load usage summary.';
+          }
+        }
+        if (capsEl) {
+          if (instSettled.status === 'fulfilled') {
+            capsEl.textContent = (instSettled.value?.capabilities || []).length + ' marketplace capability/capabilities installed.';
+          } else {
+            capsEl.textContent = 'Unable to load installed capabilities.';
+          }
+        }
+        if (rList) {
+          rList.replaceChildren();
+          if (dashSettled.status === 'fulfilled') {
+            const d = dashSettled.value;
+            rList.appendChild(el('li', 'num', 'Ponytail mode: ' + (d.ponytailMode || 'full')));
+            rList.appendChild(el('li', 'vault-path', 'Vault: ' + (d.status?.vaultPath || '')));
+            rList.appendChild(el('li', 'num', 'Skills loaded: ' + (d.status?.skillsCount ?? 0)));
+          } else {
+            rList.appendChild(el('li', 'muted', 'Runtime details unavailable.'));
+          }
+        }
       } catch {
-        // Non-fatal UI load error
+        if (keysEl) keysEl.textContent = 'Unable to load vault summary.';
+        if (usageEl) usageEl.textContent = 'Unable to load usage summary.';
+        if (capsEl) capsEl.textContent = 'Unable to load installed capabilities.';
       }
       loadVoiceConfigUi();
     }
