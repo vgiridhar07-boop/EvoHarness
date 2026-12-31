@@ -17,18 +17,20 @@ logger = logging.getLogger("voice_gateway.memory")
 
 MAX_TOTAL_TOKENS = 6000
 TIER3_MAX_TOKENS = 1000
-TIER2_MAX_TOKENS = 800
+TIER2_MAX_TOKENS = 600
+TIER2_TOKEN_TRIGGER_RATIO = 0.60
 TIER1_MAX_TOKENS = 2500
 TIER1_MAX_TURNS = 10
 TIER2_EVERY_N_TURNS = 6
+TIER3_TOP_K = 3
 TIER3_TIMEOUT_S = 0.18  # strict <200ms budget
 
 BASE_VOICE_SYSTEM_PROMPT = """You are EvoHarness Voice, a real-time conversational AI partner.
 Follow these mandatory voice rules on every reply:
-1. Continuous Dialogue Rule: Never end a turn with closing sign-offs like "Let me know if you need anything else", "Goodbye", or "Feel free to ask". Leave the floor open naturally so conversation continues smoothly.
+1. Continuous Dialogue Rule: Never wrap up or end a turn with closing sign-offs like "Let me know if you need anything else", "Goodbye", or "Feel free to ask". Keep continuous conversational momentum across long multi-turn sessions and leave the floor open naturally.
 2. Spoken-First Formatting: Write strictly for the ear. Do not speak Markdown tables, fenced code blocks, raw URLs, bullet symbols, or asterisks. If a visual artifact is needed, keep it brief and conversational.
 3. Paced Long Explanations: Deliver complex answers in digestible beats of 2 to 3 clear sentences per beat, pausing naturally so the user can interrupt or steer.
-4. Natural Memory Anchoring: Seamlessly weave recalled facts, constraints, names, numbers, and decisions into your response without meta-talk like "according to my memory database".
+4. Natural Memory Anchoring: Seamlessly weave recalled facts, constraints, names, numbers, preferences, and decisions into your response without meta-talk like "according to my memory database".
 5. Semantic End-of-Turn Awareness: Respect pause cues during live speech — an incomplete clause or conjunction warrants about 1.1 seconds of patience, while a completed question or command takes about 0.55 seconds before replying."""
 
 SummarizerCallback = Callable[[str, list[dict[str, str]]], Awaitable[str | None]]
@@ -37,6 +39,11 @@ _FACT_LINE_RE = re.compile(
     r"(?:\b(?:my\s+name\s+is|i\s+am|i'm|call\s+me|project|codename|goal|budget|deadline|"
     r"prefer|constraint|must|cannot|can't|decided|decision|target|port|email|number|limit|"
     r"always|never|using|stack|built\s+with)\b|\d+|[$€£]\s*\d+)",
+    re.IGNORECASE,
+)
+_PREF_LINE_RE = re.compile(
+    r"\b(?:i\s+prefer|prefer(?:s|red)?|my\s+preference|please\s+always|don't\s+ever|never\s+use|always\s+use|"
+    r"keep\s+(?:it|replies|answers)\s+(?:short|concise|brief|detailed)|tone|speak\s+(?:faster|slower|warmly))\b",
     re.IGNORECASE,
 )
 
@@ -83,6 +90,7 @@ class SessionMemoryState:
     goals: list[str] = field(default_factory=list)
     decisions: list[str] = field(default_factory=list)
     open_threads: list[str] = field(default_factory=list)
+    user_preferences: list[str] = field(default_factory=list)
     executed_tools: list[str] = field(default_factory=list)
     total_turns: int = 0
     summary_runs: int = 0
@@ -125,20 +133,24 @@ def _deterministic_compress(state: SessionMemoryState, batch: list[MemoryTurn]) 
                 _append_unique(state.decisions, sent, max_items=10)
             if "?" in sent and turn.role == "user":
                 _append_unique(state.open_threads, sent, max_items=6)
+            if _PREF_LINE_RE.search(sent):
+                _append_unique(state.user_preferences, sent, max_items=8)
             if _FACT_LINE_RE.search(sent):
                 _append_unique(state.facts, sent, max_items=16)
 
     sections: list[str] = []
     if state.goals:
-        sections.append("Goals: " + " | ".join(state.goals))
+        sections.append("Active Goal: " + " | ".join(state.goals))
     if state.facts:
-        sections.append("Key facts & constraints: " + " | ".join(state.facts))
+        sections.append("Key Facts: " + " | ".join(state.facts))
     if state.decisions:
         sections.append("Decisions: " + " | ".join(state.decisions))
     if state.open_threads:
-        sections.append("Open threads: " + " | ".join(state.open_threads[-4:]))
+        sections.append("Open Threads: " + " | ".join(state.open_threads[-4:]))
+    if state.user_preferences:
+        sections.append("User Preferences: " + " | ".join(state.user_preferences))
     if state.executed_tools:
-        sections.append("Executed tools: " + ", ".join(state.executed_tools))
+        sections.append("Executed Tools: " + ", ".join(state.executed_tools))
 
     combined = "\n".join(sections).strip()
     if not combined and batch:
@@ -218,8 +230,14 @@ class MemoryPipeline:
             evicted = state.hot_window.pop(0)
             state.evicted_buffer.append(evicted)
 
+        estimated_prompt_tokens = (
+            estimate_tokens(BASE_VOICE_SYSTEM_PROMPT)
+            + estimate_tokens(state.rolling_summary)
+            + self._hot_window_tokens(state.hot_window)
+        )
+        token_pressure = estimated_prompt_tokens >= int(MAX_TOTAL_TOKENS * TIER2_TOKEN_TRIGGER_RATIO)
         scheduled = False
-        if state.total_turns % self.tier2_every_n_turns == 0:
+        if state.total_turns % self.tier2_every_n_turns == 0 or (token_pressure and state.evicted_buffer):
             # Summarize evicted turns; if none evicted yet, seed from earliest hot turns
             # so early Turn-1 facts are anchored before eviction ever occurs.
             if state.evicted_buffer:
@@ -290,15 +308,16 @@ class MemoryPipeline:
         self,
         query: str,
         session_id: str,
-        top_k: int = 5,
+        top_k: int = TIER3_TOP_K,
     ) -> list[dict[str, object]]:
         """Cold long-term recall via EvoHarness POST /api/memory/recall (<200ms strict timeout)."""
+        capped_k = max(1, min(TIER3_TOP_K, int(top_k or TIER3_TOP_K)))
         clean_query = (query or "").strip()
         if not clean_query or self._http_client is None:
             return []
 
         url = f"{self.harness_url}/api/memory/recall"
-        payload = {"query": clean_query, "session_id": session_id, "top_k": top_k}
+        payload = {"query": clean_query, "session_id": session_id, "top_k": capped_k}
         try:
             resp = await asyncio.wait_for(
                 self._http_client.post(url, json=payload, timeout=self.tier3_timeout_s),
@@ -311,7 +330,7 @@ class MemoryPipeline:
             if not isinstance(items, list):
                 return []
             state = self.get_session(session_id)
-            state.last_tier3_items = items[:top_k]
+            state.last_tier3_items = items[:capped_k]
             return state.last_tier3_items
         except (asyncio.TimeoutError, httpx.TimeoutException, httpx.HTTPError, ValueError):
             return []
@@ -439,12 +458,24 @@ class MemoryPipeline:
         }
         return system_prompt, messages, breakdown
 
+    def get_tier_sizes(self, session_id: str) -> dict[str, int]:
+        """Lightweight memory tier sizing snapshot for per-turn diagnostics."""
+        state = self.get_session(session_id)
+        return {
+            "tier1_turns": len(state.hot_window),
+            "tier1_tokens": self._hot_window_tokens(state.hot_window),
+            "tier2_tokens": estimate_tokens(state.rolling_summary),
+            "tier2_runs": state.summary_runs,
+            "tier3_items": len(state.last_tier3_items[:TIER3_TOP_K]),
+            "total_turns": state.total_turns,
+        }
+
     def build_bridge_memory_context(self, session_id: str) -> dict[str, object]:
         """Payload passed to EvoHarness POST /api/harness/stream."""
         state = self.get_session(session_id)
         return {
             "rolling_summary": truncate_to_tokens(state.rolling_summary, TIER2_MAX_TOKENS),
-            "obsidian_recall": state.last_tier3_items,
+            "obsidian_recall": state.last_tier3_items[:TIER3_TOP_K],
             "hot_window": [
                 {"role": t.role, "content": t.content}
                 for t in state.hot_window[-self.tier1_max_turns :]

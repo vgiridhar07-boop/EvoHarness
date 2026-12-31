@@ -1877,6 +1877,7 @@ export function renderHtmlApp() {
           <button class="nav-item active" data-view="dashboard"><span class="nav-icon" data-icon="home"></span><span class="nav-label">Dashboard</span></button>
           <button class="nav-item" data-view="chat"><span class="nav-icon" data-icon="chat"></span><span class="nav-label">Chat</span></button>
           <button class="nav-item" data-view="agents"><span class="nav-icon" data-icon="bot"></span><span class="nav-label">Agents</span></button>
+          <button class="nav-item" data-view="browser"><span class="nav-icon" data-icon="globe"></span><span class="nav-label">Browser</span></button>
           <button class="nav-item" data-view="skills"><span class="nav-icon" data-icon="blocks"></span><span class="nav-label">Skills</span></button>
           <button class="nav-item" data-view="marketplace"><span class="nav-icon" data-icon="store"></span><span class="nav-label">Marketplace</span></button>
           <button class="nav-item" data-view="vault"><span class="nav-icon" data-icon="book"></span><span class="nav-label">Memory / Vault</span></button>
@@ -2473,6 +2474,47 @@ export function renderHtmlApp() {
         </div>
       </section>
 
+      <!-- INBUILT BROWSER SEARCH & LIVE FETCH VIEW -->
+      <section id="view-browser" class="view">
+        <div class="container">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">Inbuilt Browser Tool</h3>
+                <p class="muted" style="margin:4px 0 0;">Search the web live or enter any public URL to fetch clean markdown and links.</p>
+              </div>
+              <span class="badge accent" id="browser-mode-badge">Checking…</span>
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <input id="browser-query-input" type="text" placeholder="Search the web (e.g. Node 22 release notes) or paste https://..." style="flex:1;min-width:240px;" />
+              <button class="primary" id="browser-search-btn"><span class="nav-icon" data-icon="search"></span><span>Search</span></button>
+              <button class="secondary" id="browser-open-btn"><span class="nav-icon" data-icon="globe"></span><span>Open URL</span></button>
+            </div>
+            <div class="row" style="margin-top:8px;justify-content:space-between;align-items:center;">
+              <span id="browser-status-msg" class="muted" style="font-size:12px;">Ready</span>
+              <span id="browser-meta-info" class="muted" style="font-size:12px;"></span>
+            </div>
+          </div>
+
+          <div class="card" id="browser-results-card" style="display:none;">
+            <h3 style="margin:0 0 10px;">Live Search Results</h3>
+            <ul class="list" id="browser-results-list"></ul>
+          </div>
+
+          <div class="card" id="browser-reader-card" style="display:none;">
+            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <h3 id="browser-reader-title" style="margin:0;">Page Reader</h3>
+              <a id="browser-reader-link" href="#" target="_blank" rel="noopener noreferrer" class="muted" style="font-size:12px;">Open original ↗</a>
+            </div>
+            <div id="browser-reader-body" class="md-body" style="max-height:480px;overflow-y:auto;padding:12px;background:var(--elevated);border-radius:8px;"></div>
+            <div id="browser-reader-links" style="margin-top:12px;display:none;">
+              <h4 style="margin:0 0 6px;font-size:12px;color:var(--muted);">Extracted Links</h4>
+              <div id="browser-links-chips" class="chips" style="justify-content:flex-start;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- SYSTEM STATUS VIEW -->
       <section id="view-status" class="view">
         <div class="container">
@@ -2952,6 +2994,7 @@ export function renderHtmlApp() {
       dashboard: 'Dashboard',
       chat: 'Chat',
       agents: 'Agents',
+      browser: 'Browser',
       skills: 'Skills',
       marketplace: 'Marketplace',
       models: 'Models & Usage',
@@ -3088,6 +3131,7 @@ export function renderHtmlApp() {
 
       if (v === 'dashboard') loadDashboard();
       if (v === 'agents') loadAgentsView();
+      if (v === 'browser') loadBrowserView();
       if (v === 'settings') loadSettingsView();
       if (v === 'marketplace') refreshMarketplaceView();
       if (v === 'installed') loadInstalledView();
@@ -4154,6 +4198,137 @@ export function renderHtmlApp() {
         scrollChatToBottom(smooth !== false);
       },
     };
+
+    // --- Inbuilt Browser Search & Live Fetch View ---
+    async function loadBrowserView() {
+      const badge = document.getElementById('browser-mode-badge');
+      const meta = document.getElementById('browser-meta-info');
+      try {
+        const res = await fetch('/api/browser/status', { cache: 'no-store' });
+        const info = await res.json();
+        if (badge) {
+          badge.textContent = info.ready ? ('Mode: ' + (info.activeMode || 'http')) : 'Unavailable';
+          badge.className = 'badge ' + (info.ready ? 'ok' : 'warn');
+        }
+        if (meta) {
+          const modes = Array.isArray(info.availableModes) ? info.availableModes.join(', ') : 'http';
+          meta.textContent = 'Backends: ' + modes + (info.isServerless ? ' · Serverless' : ' · Local');
+        }
+      } catch {
+        if (badge) badge.textContent = 'Status error';
+      }
+    }
+
+    async function runBrowserSearch(query) {
+      const q = String(query || '').trim();
+      const statusMsg = document.getElementById('browser-status-msg');
+      const resultsCard = document.getElementById('browser-results-card');
+      const list = document.getElementById('browser-results-list');
+      if (!q) return;
+      if (/^https?:\\/\\//i.test(q)) {
+        return openBrowserUrl(q);
+      }
+      if (statusMsg) statusMsg.textContent = 'Searching live web for "' + q + '"…';
+      try {
+        const res = await fetch('/api/browser/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: q, limit: 8 }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        if (list) list.replaceChildren();
+        const items = Array.isArray(data.results) ? data.results : [];
+        if (resultsCard) resultsCard.style.display = 'block';
+        if (items.length === 0) {
+          if (list) list.appendChild(el('li', 'list-item muted', 'No live results returned. ' + ((data.warnings || []).join(' ') || 'Try a different query.')));
+        } else {
+          for (const item of items) {
+            const li = el('li', 'list-item');
+            const col = el('div', '');
+            col.style.cssText = 'display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;';
+            const row = el('div', 'row');
+            row.style.cssText = 'justify-content:space-between;align-items:center;gap:8px;';
+            const a = el('a', '', item.title || item.url);
+            a.href = item.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.style.cssText = 'font-weight:700;color:var(--primary);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            const readBtn = el('button', 'secondary', 'Read Page');
+            readBtn.type = 'button';
+            readBtn.addEventListener('click', () => openBrowserUrl(item.url));
+            row.append(a, readBtn);
+            const urlLine = el('div', 'muted', item.url);
+            urlLine.style.cssText = 'font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            col.append(row, urlLine);
+            if (item.snippet) {
+              const sn = el('div', '', item.snippet);
+              sn.style.cssText = 'font-size:12.5px;color:var(--text-secondary);line-height:1.45;';
+              col.appendChild(sn);
+            }
+            li.appendChild(col);
+            if (list) list.appendChild(li);
+          }
+        }
+        if (statusMsg) statusMsg.textContent = items.length + ' result(s) via ' + (data.provider || 'browser');
+      } catch (err) {
+        if (statusMsg) statusMsg.textContent = 'Search error: ' + (err?.message || err);
+        showToast('Browser search failed: ' + (err?.message || err), 'err');
+      }
+    }
+
+    async function openBrowserUrl(url) {
+      const target = String(url || '').trim();
+      const statusMsg = document.getElementById('browser-status-msg');
+      const card = document.getElementById('browser-reader-card');
+      const titleEl = document.getElementById('browser-reader-title');
+      const linkEl = document.getElementById('browser-reader-link');
+      const bodyEl = document.getElementById('browser-reader-body');
+      const linksWrap = document.getElementById('browser-reader-links');
+      const linksChips = document.getElementById('browser-links-chips');
+      if (!target) return;
+      if (statusMsg) statusMsg.textContent = 'Fetching ' + target + '…';
+      try {
+        const res = await fetch('/api/browser/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: target }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        if (card) card.style.display = 'block';
+        if (titleEl) titleEl.textContent = (data.title || target) + ' (' + (data.mode || 'http') + ')';
+        if (linkEl) { linkEl.href = data.url || target; linkEl.textContent = (data.url || target) + ' ↗'; }
+        if (bodyEl) { bodyEl.replaceChildren(); bodyEl.appendChild(renderSafeMarkdown(data.markdown || 'No readable text extracted.')); }
+        const links = Array.isArray(data.links) ? data.links.slice(0, 12) : [];
+        if (linksWrap && linksChips) {
+          linksChips.replaceChildren();
+          linksWrap.style.display = links.length ? 'block' : 'none';
+          for (const lk of links) {
+            const b = el('button', 'chip', (lk.label || lk.url).slice(0, 40));
+            b.type = 'button';
+            b.addEventListener('click', () => openBrowserUrl(lk.url));
+            linksChips.appendChild(b);
+          }
+        }
+        if (statusMsg) statusMsg.textContent = 'Loaded "' + (data.title || target) + '" via ' + (data.mode || 'http');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (err) {
+        if (statusMsg) statusMsg.textContent = 'Fetch error: ' + (err?.message || err);
+        showToast('Browser fetch failed: ' + (err?.message || err), 'err');
+      }
+    }
+
+    (function bindBrowserViewControls() {
+      const inp = document.getElementById('browser-query-input');
+      const sBtn = document.getElementById('browser-search-btn');
+      const oBtn = document.getElementById('browser-open-btn');
+      if (sBtn && inp) sBtn.addEventListener('click', () => runBrowserSearch(inp.value));
+      if (oBtn && inp) oBtn.addEventListener('click', () => openBrowserUrl(inp.value));
+      if (inp) inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runBrowserSearch(inp.value); }
+      });
+    })();
 
     // --- Marketplace ---
     document.getElementById('mkt-type-tabs').addEventListener('click', (e) => {
@@ -5771,7 +5946,7 @@ export function renderHtmlApp() {
               if ((r.mcpTotal || 0) > 0) activateView('installed', { installedFilter: 'mcp_server' });
               else activateView('marketplace', { mktTab: 'mcp_server' });
             } else if (r.id === 'browser') {
-              activateView('status');
+              activateView('browser');
             } else {
               activateView('vault');
             }

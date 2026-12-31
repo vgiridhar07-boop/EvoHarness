@@ -65,6 +65,15 @@ logger = logging.getLogger("voice_gateway")
 HARNESS_URL = os.getenv("EVOHARNESS_URL", "http://127.0.0.1:3456").rstrip("/")
 HARNESS_ACTION_FILLER_DELAY_S = 1.2
 
+# Watchdog timeouts & WebSocket heartbeat intervals (seconds)
+STT_FINALIZE_TIMEOUT_S = float(os.getenv("VOICE_STT_TIMEOUT_S", "8.0"))
+TTFT_TIMEOUT_S = float(os.getenv("VOICE_TTFT_TIMEOUT_S", "12.0"))
+HARNESS_TOOL_TIMEOUT_S = float(os.getenv("VOICE_TOOL_TIMEOUT_S", "45.0"))
+TTS_CLAUSE_TIMEOUT_S = float(os.getenv("VOICE_TTS_TIMEOUT_S", "10.0"))
+WS_PING_INTERVAL_S = float(os.getenv("VOICE_WS_PING_INTERVAL_S", "15.0"))
+WS_PONG_TIMEOUT_S = float(os.getenv("VOICE_WS_PONG_TIMEOUT_S", "10.0"))
+TIMEOUT_RECOVERY_LINE = "Sorry, that timed out—go ahead, I'm listening."
+
 _ALLOWED_ORIGINS = [
     "http://localhost:3456",
     "http://127.0.0.1:3456",
@@ -430,6 +439,10 @@ class VoiceSession:
     tts_adapter: BaseTTSAdapter | None = None
     stt_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     turns_completed: int = 0
+    last_pong_ts: float = field(default_factory=time.monotonic)
+    pong_event: asyncio.Event = field(default_factory=asyncio.Event)
+    heartbeat_task: asyncio.Task[None] | None = None
+    reconnected: bool = False
 
     def next_turn_id(self) -> int:
         self.turn_id += 1
@@ -620,8 +633,9 @@ class GatewayRuntime:
             return None
         transcript = "\n".join(f"{t['role']}: {t['content']}" for t in turns)
         prompt = (
-            "Compress this conversation into <= 220 words preserving: "
-            "goals, names, numbers, dates, constraints, decisions, open threads, and executed tools.\n\n"
+            "Compress this conversation into <= 180 words using exactly these sections:\n"
+            "Active Goal:\nKey Facts:\nDecisions:\nOpen Threads:\nUser Preferences:\n\n"
+            "Preserve names, numbers, dates, constraints, preferences, decisions, and executed tools.\n\n"
             f"Previous summary:\n{previous_summary or '(none)'}\n\n"
             f"New turns:\n{transcript}"
         )
@@ -696,13 +710,15 @@ class GatewayRuntime:
         clause_index: int,
         *,
         final: bool = False,
+        timeout_s: float = TTS_CLAUSE_TIMEOUT_S,
     ) -> bool:
-        """Synthesize a single clause using the session's active TTS adapter."""
+        """Synthesize a single clause with strict watchdog timeout so TTS can never deadlock a turn."""
         if not clause.strip() or not session.is_turn_active(turn_id):
             return False
         tts = session.tts_adapter or self.tts
         tone = get_tone_preset(session.tone_preset)
-        try:
+
+        async def _synthesize_and_send() -> bool:
             stream = (
                 tts.synthesize_stream(clause, tone, voice_override=session.tts_voice)
                 if getattr(tts, "supports_voice_override", False)
@@ -743,8 +759,26 @@ class GatewayRuntime:
                         return False
                     sent_any = True
             return sent_any
+
+        try:
+            return await asyncio.wait_for(_synthesize_and_send(), timeout=timeout_s)
         except asyncio.CancelledError:
             raise
+        except asyncio.TimeoutError:
+            logger.warning(
+                "TTS_TIMEOUT session=%s tid=%s engine=%s timeout=%.1fs clause=%r",
+                session.session_id,
+                turn_id,
+                tts.engine_name,
+                timeout_s,
+                clause[:60],
+            )
+            await session.emit_error(
+                "tts_timeout",
+                f"TTS clause timed out after {timeout_s:.0f}s ({tts.engine_name}).",
+                recoverable=True,
+            )
+            return False
         except AdapterConfigError as exc:
             await session.emit_error(exc.code, exc.message, recoverable=exc.recoverable)
             return False
@@ -757,14 +791,34 @@ class GatewayRuntime:
             )
             return False
 
+    async def _speak_recovery(self, session: VoiceSession, turn_id: int, text: str = TIMEOUT_RECOVERY_LINE) -> None:
+        """Best-effort short spoken recovery line that never throws or blocks."""
+        if not session.is_turn_active(turn_id):
+            return
+        try:
+            await session.send_json(
+                {"type": "assistant_text_delta", "turn_id": turn_id, "text": text, "is_final": True, "full_text": text}
+            )
+            await self._speak_clause(session, turn_id, text, 0, final=True, timeout_s=min(5.0, TTS_CLAUSE_TIMEOUT_S))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
     async def handle_barge_in(self, session: VoiceSession) -> float:
-        """<50ms cancellation: increment turn_id, cancel active task, reset STT, emit interrupted -> listening."""
+        """<50ms cancellation: increment turn_id, cancel AND await active task cleanup, reset STT."""
         started = time.perf_counter()
         new_tid = session.next_turn_id()
         task = session.active_task
         session.active_task = None
         if task and not task.done():
             task.cancel()
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=1.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError):
+                pass
+            except Exception as exc:
+                logger.debug("Barge-in task cleanup warning (session=%s): %s", session.session_id, exc)
         stt = session.stt_adapter or self.stt
         asyncio.create_task(stt.reset_stream(session.session_id))
         logger.info("BARGE_IN session=%s new_tid=%s cancelled_task=%s", session.session_id, new_tid, bool(task))
@@ -778,7 +832,15 @@ class GatewayRuntime:
             return
 
         if session.active_task and not session.active_task.done():
-            session.active_task.cancel()
+            old_task = session.active_task
+            session.active_task = None
+            old_task.cancel()
+            try:
+                await asyncio.wait_for(old_task, timeout=0.5)
+            except (asyncio.CancelledError, asyncio.TimeoutError):
+                pass
+            except Exception:
+                pass
 
         turn_id = session.next_turn_id()
         task = asyncio.create_task(self._execute_turn(session, turn_id, clean))
@@ -796,6 +858,11 @@ class GatewayRuntime:
         spoken_chars = 0
         assistant_full_parts: list[str] = []
         tools_used: list[str] = []
+        turn_started_perf = time.perf_counter()
+        ttfa_ms: float | None = None
+        input_tokens = 0
+        stage = "init"
+        ws_state = str(getattr(session.websocket, "client_state", "connected"))
 
         try:
             await session.set_state("thinking")
@@ -804,20 +871,22 @@ class GatewayRuntime:
             intent = classify_intent(utterance, recent_turns=recent, harness_mode=session.harness_mode)
             logger.info("TURN_START session=%s tid=%s route=%s text=%r", session.session_id, turn_id, intent.route, utterance[:80])
 
-            # Tier-3 Obsidian recall strictly capped <200ms so TTFA is never blocked.
-            tier3_items = await self.memory.recall_tier3(utterance, session.session_id, top_k=5)
+            # Tier-3 Obsidian recall strictly capped <200ms and top-3 snippets so TTFA is never blocked.
+            stage = "tier3_recall"
+            tier3_items = await self.memory.recall_tier3(utterance, session.session_id, top_k=3)
             tone = get_tone_preset(session.tone_preset)
-            system_prompt, messages, _ = self.memory.assemble_prompt(
+            system_prompt, messages, breakdown = self.memory.assemble_prompt(
                 session.session_id,
                 utterance,
                 tone,
                 tier3_items=tier3_items,
             )
+            input_tokens = int(breakdown.get("total_tokens", 0))
 
             self.memory.record_turn(session.session_id, "user", utterance, route=intent.route)
 
             async def flush_clauses(clauses: list[str], cards: list[dict[str, Any]], *, final: bool = False) -> None:
-                nonlocal clause_index, spoken_chars
+                nonlocal clause_index, spoken_chars, ttfa_ms
                 for card in cards:
                     if not session.is_turn_active(turn_id):
                         return
@@ -827,12 +896,15 @@ class GatewayRuntime:
                         return
                     if session.state != "speaking":
                         await session.set_state("speaking")
+                    if ttfa_ms is None:
+                        ttfa_ms = round((time.perf_counter() - turn_started_perf) * 1000.0, 1)
                     ok = await self._speak_clause(session, turn_id, cl, clause_index, final=final)
                     if ok:
                         spoken_chars += len(cl)
                     clause_index += 1
 
             if intent.route == "fast_chat":
+                stage = "fast_chat_llm"
                 if self.http_client is None:
                     raise AdapterConfigError("gateway_not_ready", "Gateway HTTP client is not initialized.")
 
@@ -859,9 +931,29 @@ class GatewayRuntime:
                         self.http_client, self.harness_url, system_prompt, messages, session.tone_preset
                     )
 
-                async for delta in token_stream:
+                stream_iter = token_stream.__aiter__()
+                first_delta = True
+                while True:
+                    timeout = TTFT_TIMEOUT_S if first_delta else HARNESS_TOOL_TIMEOUT_S
+                    try:
+                        delta = await asyncio.wait_for(stream_iter.__anext__(), timeout=timeout)
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "LLM_TIMEOUT session=%s tid=%s stage=%s first=%s timeout=%.1fs",
+                            session.session_id,
+                            turn_id,
+                            stage,
+                            first_delta,
+                            timeout,
+                        )
+                        raise AdapterConfigError("llm_ttft_timeout", f"LLM stream timed out after {timeout:.0f}s.")
+                    first_delta = False
                     if not session.is_turn_active(turn_id):
                         return
+                    if ttfa_ms is None:
+                        ttfa_ms = round((time.perf_counter() - turn_started_perf) * 1000.0, 1)
                     assistant_full_parts.append(delta)
                     await session.send_json(
                         {"type": "assistant_text_delta", "turn_id": turn_id, "text": delta, "is_final": False}
@@ -871,9 +963,11 @@ class GatewayRuntime:
                         await flush_clauses(clauses, cards)
 
             else:
+                stage = "harness_tool"
                 await session.set_state("tool_running", route="harness_action")
                 filler = _pick_filler_phrase(intent.matched_signals)
                 first_token_seen = False
+                still_working_spoken = False
                 turn_started = time.monotonic()
 
                 await session.send_json(
@@ -897,7 +991,7 @@ class GatewayRuntime:
                     "POST",
                     f"{self.harness_url}/api/harness/stream",
                     json=bridge_payload,
-                    timeout=httpx.Timeout(connect=5.0, read=120.0, write=15.0, pool=5.0),
+                    timeout=httpx.Timeout(connect=5.0, read=HARNESS_TOOL_TIMEOUT_S, write=15.0, pool=5.0),
                 ) as resp:
                     if resp.status_code != 200:
                         body = await resp.aread()
@@ -906,12 +1000,52 @@ class GatewayRuntime:
                             f"EvoHarness /api/harness/stream returned HTTP {resp.status_code}: {body[:200].decode(errors='replace')}",
                         )
 
-                    async for event, data in _iter_sse_events(resp):
+                    sse_iter = _iter_sse_events(resp).__aiter__()
+                    tool_deadline = time.monotonic() + HARNESS_TOOL_TIMEOUT_S
+                    while True:
+                        remaining = tool_deadline - time.monotonic()
+                        if remaining <= 0:
+                            logger.warning(
+                                "HARNESS_TOOL_TIMEOUT session=%s tid=%s cap=%.1fs",
+                                session.session_id,
+                                turn_id,
+                                HARNESS_TOOL_TIMEOUT_S,
+                            )
+                            raise AdapterConfigError(
+                                "harness_tool_timeout",
+                                f"Harness tool call exceeded {HARNESS_TOOL_TIMEOUT_S:.0f}s cap.",
+                            )
+                        wait_s = min(remaining, TTFT_TIMEOUT_S if not first_token_seen else remaining)
+                        try:
+                            event, data = await asyncio.wait_for(sse_iter.__anext__(), timeout=wait_s)
+                        except StopAsyncIteration:
+                            break
+                        except asyncio.TimeoutError:
+                            if not first_token_seen and not still_working_spoken and (tool_deadline - time.monotonic()) > 2.0:
+                                still_working_spoken = True
+                                await self._speak_clause(session, turn_id, "Still working on that tool call.", clause_index)
+                                clause_index += 1
+                                continue
+                            logger.warning(
+                                "HARNESS_TTFT_TIMEOUT session=%s tid=%s stage=%s elapsed=%.1fs",
+                                session.session_id,
+                                turn_id,
+                                stage,
+                                time.monotonic() - turn_started,
+                            )
+                            raise AdapterConfigError(
+                                "harness_tool_timeout",
+                                f"Harness stream timed out waiting for tool output.",
+                            )
                         if not session.is_turn_active(turn_id):
                             return
 
-                        if not first_token_seen and (time.monotonic() - turn_started) >= HARNESS_ACTION_FILLER_DELAY_S:
-                            first_token_seen = True
+                        if (
+                            not first_token_seen
+                            and not still_working_spoken
+                            and (time.monotonic() - turn_started) >= HARNESS_ACTION_FILLER_DELAY_S
+                        ):
+                            still_working_spoken = True
                             await self._speak_clause(session, turn_id, "Still working on that.", clause_index)
                             clause_index += 1
 
@@ -962,6 +1096,8 @@ class GatewayRuntime:
                                 clause_index,
                             )
                             clause_index += 1
+                        elif event == "ui_action":
+                            await session.send_json({"type": "ui_action", "turn_id": turn_id, **data})
                         elif event == "rich_card":
                             await session.send_json(
                                 {
@@ -974,6 +1110,8 @@ class GatewayRuntime:
                             )
                         elif event == "token":
                             first_token_seen = True
+                            if ttfa_ms is None:
+                                ttfa_ms = round((time.perf_counter() - turn_started_perf) * 1000.0, 1)
                             delta = str(data.get("text") or "")
                             if delta:
                                 assistant_full_parts.append(delta)
@@ -1009,6 +1147,7 @@ class GatewayRuntime:
             if not session.is_turn_active(turn_id):
                 return
 
+            stage = "tts_flush"
             remaining_clauses = clause_buf.flush_remaining()
             remaining_cards = clause_buf.drain_cards()
             if remaining_clauses or remaining_cards:
@@ -1027,29 +1166,47 @@ class GatewayRuntime:
                     tools_used=tools_used,
                 )
             session.turns_completed += 1
+            tiers = self.memory.get_tier_sizes(session.session_id)
+            total_ms = round((time.perf_counter() - turn_started_perf) * 1000.0, 1)
             logger.info(
-                "TURN_DONE session=%s tid=%s text_len=%d clauses=%d spoken_chars=%d",
+                "TURN_DIAG session=%s turn=%d tid=%d input_tokens=%d ttfa_ms=%s total_ms=%s ws_state=%s tier1=%d tier2_tok=%d tier3=%d clauses=%d spoken_chars=%d",
                 session.session_id,
+                session.turns_completed,
                 turn_id,
-                len(full_reply),
+                input_tokens,
+                ttfa_ms,
+                total_ms,
+                ws_state,
+                tiers["tier1_turns"],
+                tiers["tier2_tokens"],
+                tiers["tier3_items"],
                 clause_index,
                 spoken_chars,
             )
 
-            await session.set_state("listening")
-
         except asyncio.CancelledError:
-            logger.info("TURN_CANCEL session=%s tid=%s", session.session_id, turn_id)
+            logger.info("TURN_CANCEL session=%s tid=%s stage=%s", session.session_id, turn_id, stage)
             raise
+        except asyncio.TimeoutError:
+            logger.warning("TURN_TIMEOUT session=%s tid=%s stage=%s", session.session_id, turn_id, stage)
+            if session.is_turn_active(turn_id):
+                await session.emit_error("turn_timeout", f"Voice turn timed out during {stage}.", recoverable=True)
+                await self._speak_recovery(session, turn_id)
         except AdapterConfigError as exc:
+            logger.warning("TURN_CONFIG_ERR session=%s tid=%s stage=%s code=%s", session.session_id, turn_id, stage, exc.code)
             if session.is_turn_active(turn_id):
                 await session.emit_error(exc.code, exc.message, recoverable=exc.recoverable)
-                await session.set_state("idle")
+                if "timeout" in exc.code:
+                    await self._speak_recovery(session, turn_id)
         except Exception as exc:
-            logger.exception("Unhandled error in voice turn %s", turn_id)
+            logger.exception("Unhandled error in voice turn %s (stage=%s)", turn_id, stage)
             if session.is_turn_active(turn_id):
-                await session.emit_error("turn_error", f"Voice turn failed: {exc}", recoverable=True)
-                await session.set_state("idle")
+                await session.emit_error("turn_error", f"Voice turn failed ({stage}): {exc}", recoverable=True)
+                await self._speak_recovery(session, turn_id, "Sorry, something went wrong—go ahead, I'm listening.")
+        finally:
+            # Guarantee agent_state resets cleanly to listening for active session so no turn can ever deadlock
+            if session.is_turn_active(turn_id):
+                await session.set_state("listening")
 
 
 def create_app(harness_url: str | None = None) -> FastAPI:
@@ -1130,7 +1287,20 @@ def create_app(harness_url: str | None = None) -> FastAPI:
     @app.websocket("/ws/voice/{session_id}")
     async def voice_ws(websocket: WebSocket, session_id: str) -> None:
         await websocket.accept()
-        session = VoiceSession(session_id=session_id, websocket=websocket)
+        # Seamless reconnect with the same session_id: cancel stale socket tasks without clearing memory
+        existing = runtime.sessions.get(session_id)
+        reconnected = False
+        if existing is not None:
+            reconnected = True
+            existing.closed = True
+            if existing.heartbeat_task and not existing.heartbeat_task.done():
+                existing.heartbeat_task.cancel()
+            if existing.active_task and not existing.active_task.done():
+                existing.active_task.cancel()
+
+        session = VoiceSession(session_id=session_id, websocket=websocket, reconnected=reconnected)
+        session.last_pong_ts = time.monotonic()
+        session.pong_event.set()
         _, harness_cfg = await runtime.check_harness_health()
         hstate = _extract_harness_state(harness_cfg)
         session.stt_provider = hstate["stt_provider"]
@@ -1142,15 +1312,46 @@ def create_app(harness_url: str | None = None) -> FastAPI:
         runtime.sync_session_adapters(session, harness_cfg)
         runtime.sessions[session_id] = session
         logger.info(
-            "WS_OPEN session=%s stt=%s->%s tts=%s llm=%s/%s",
+            "WS_OPEN session=%s reconnected=%s stt=%s->%s tts=%s llm=%s/%s mem_turns=%d",
             session_id,
+            reconnected,
             session.stt_provider,
             session.stt_resolved,
             session.tts_provider,
             session.llm_provider,
             session.llm_model,
+            runtime.memory.get_session(session_id).total_turns,
         )
-        await session.set_state("listening")
+        await session.set_state("listening", reconnected=reconnected)
+
+        async def _heartbeat_loop() -> None:
+            try:
+                while not session.closed:
+                    await asyncio.sleep(WS_PING_INTERVAL_S)
+                    if session.closed:
+                        break
+                    session.pong_event.clear()
+                    await session.send_json({"type": "ping", "ts": time.time()})
+                    try:
+                        await asyncio.wait_for(session.pong_event.wait(), timeout=WS_PONG_TIMEOUT_S)
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "WS_HEARTBEAT_MISS session=%s timeout=%.1fs — closing for client auto-reconnect",
+                            session_id,
+                            WS_PONG_TIMEOUT_S,
+                        )
+                        session.closed = True
+                        try:
+                            await websocket.close(code=1011, reason="heartbeat_timeout")
+                        except Exception:
+                            pass
+                        break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("Heartbeat loop ended (session=%s): %s", session_id, exc)
+
+        session.heartbeat_task = asyncio.create_task(_heartbeat_loop())
 
         try:
             while True:
@@ -1165,7 +1366,7 @@ def create_app(harness_url: str | None = None) -> FastAPI:
                         continue
                     stt = session.stt_adapter or runtime.stt
                     try:
-                        # Non-blocking serialized dispatch for Gemini STT so HTTP latency never stalls WS control frames.
+                        # Non-blocking serialized dispatch for Gemini STT with strict 8s watchdog timeout.
                         if hasattr(stt, "pop_ready_wav") and hasattr(stt, "_transcribe_wav_bytes"):
                             wav_bytes = await stt.pop_ready_wav(raw_bytes, session_id)
                             if wav_bytes:
@@ -1178,7 +1379,12 @@ def create_app(harness_url: str | None = None) -> FastAPI:
                                     async with session.stt_lock:
                                         try:
                                             await session.send_json({"type": "stt_status", "status": "transcribing", "turn_id": session.turn_id})
-                                            stt_text = (await stt_ref._transcribe_wav_bytes(wav_data)).strip()
+                                            stt_text = (
+                                                await asyncio.wait_for(
+                                                    stt_ref._transcribe_wav_bytes(wav_data),
+                                                    timeout=STT_FINALIZE_TIMEOUT_S,
+                                                )
+                                            ).strip()
                                             logger.info(
                                                 "STT_FLUSH session=%s wav=%dB peak_rms=%s nf=%s text=%r",
                                                 session_id,
@@ -1210,6 +1416,15 @@ def create_app(harness_url: str | None = None) -> FastAPI:
                                                     await runtime.resolve_approval(approval_id, decision)
                                                     return
                                             await runtime.start_turn(session, stt_text)
+                                        except asyncio.TimeoutError:
+                                            logger.warning("STT_TIMEOUT session=%s timeout=%.1fs", session_id, STT_FINALIZE_TIMEOUT_S)
+                                            await session.emit_error(
+                                                "stt_timeout",
+                                                f"Speech transcription timed out after {STT_FINALIZE_TIMEOUT_S:.0f}s.",
+                                                recoverable=True,
+                                            )
+                                            await runtime._speak_recovery(session, session.turn_id)
+                                            await session.set_state("listening")
                                         except AdapterConfigError as exc:
                                             await session.emit_error(exc.code, exc.message, recoverable=exc.recoverable)
                                         except Exception as exc:
@@ -1219,7 +1434,16 @@ def create_app(harness_url: str | None = None) -> FastAPI:
                                 asyncio.create_task(_dispatch_gemini_stt(wav_bytes, stt, stats))
                             continue
 
-                        text, is_final = await stt.transcribe_chunk(raw_bytes, session_id)
+                        try:
+                            text, is_final = await asyncio.wait_for(
+                                stt.transcribe_chunk(raw_bytes, session_id),
+                                timeout=STT_FINALIZE_TIMEOUT_S,
+                            )
+                        except asyncio.TimeoutError:
+                            logger.warning("STT_CHUNK_TIMEOUT session=%s timeout=%.1fs", session_id, STT_FINALIZE_TIMEOUT_S)
+                            await session.emit_error("stt_timeout", f"STT timed out after {STT_FINALIZE_TIMEOUT_S:.0f}s.", recoverable=True)
+                            await session.set_state("listening")
+                            continue
                         if text:
                             await session.send_json(
                                 {
@@ -1255,6 +1479,15 @@ def create_app(harness_url: str | None = None) -> FastAPI:
                     continue
 
                 msg_type = str(event.get("type") or "")
+
+                if msg_type == "pong":
+                    session.last_pong_ts = time.monotonic()
+                    session.pong_event.set()
+                    continue
+
+                if msg_type == "ping":
+                    await session.send_json({"type": "pong", "ts": event.get("ts") or time.time()})
+                    continue
 
                 if msg_type == "config_update":
                     requested_tone = event.get("tone_preset") or event.get("voice_tone") or event.get("tone")
@@ -1389,9 +1622,13 @@ def create_app(harness_url: str | None = None) -> FastAPI:
             pass
         finally:
             session.closed = True
+            if session.heartbeat_task and not session.heartbeat_task.done():
+                session.heartbeat_task.cancel()
             if session.active_task and not session.active_task.done():
                 session.active_task.cancel()
-            runtime.sessions.pop(session_id, None)
+            # Only remove from runtime.sessions if this is still the current socket for session_id
+            if runtime.sessions.get(session_id) is session:
+                runtime.sessions.pop(session_id, None)
             try:
                 if session.stt_adapter:
                     await session.stt_adapter.reset_stream(session_id)

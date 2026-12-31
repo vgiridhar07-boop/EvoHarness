@@ -165,7 +165,36 @@ const OBSIDIAN_SAVE_RE = /^(?:please\s+)?(?:remember\s+(?:that|this)?|save\s+(?:
 const SKILLS_MCP_INTENT_RE = /\b(?:skills?|ponytail|mcp|tools?|capabilit(?:y|ies)|plugins?|inventory|what\s+can\s+you\s+do|connected\s+servers?)\b/i;
 const REPOS_INTENT_RE = /\b(?:repositor(?:y|ies)|repos|reference\s+repos|awesome\s+skills|aas\s+skills|community\s+skills|all\s+skills\s+catalog|bundled\s+repos)\b/i;
 const BROWSER_INTENT_RE = /\b(?:browse|open\s+url|open\s+https?:|visit|fetch\s+(?:url|page|site|website)|read\s+(?:the\s+)?(?:page|url|website|webpage|article)|scrape|webpage|website|browser\s+tool)\b/i;
+const WEB_SEARCH_INTENT_RE = /\b(?:search\s+(?:the\s+)?(?:web|online|internet|browser)|google|look\s+up|find\s+online|live\s+(?:data|info|news|search))\b/i;
 const URL_EXTRACT_RE = /https?:\/\/[^\s<>"')]+/gi;
+const HARNESS_TOOL_TIMEOUT_MS = 45_000;
+const BRIDGE_TIER1_MAX_TURNS = 10;
+const BRIDGE_TIER2_MAX_CHARS = 2_200; // ~600 tokens max
+const BRIDGE_TIER3_MAX_ITEMS = 3;
+const BRIDGE_MAX_INPUT_TOKENS = 6_000;
+
+function estimateTokensSimple(text) {
+  const s = String(text || '');
+  return s ? Math.max(1, Math.ceil(s.length / 3.8)) : 0;
+}
+
+function truncateChars(text, maxChars) {
+  const s = String(text || '');
+  if (s.length <= maxChars) return s;
+  return s.slice(0, maxChars).replace(/\s+\S*$/, '') + '...';
+}
+
+function withTimeout(promise, ms, label = 'tool') {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`${label} timed out after ${Math.round(ms / 1000)}s`);
+      err.code = 'TOOL_TIMEOUT';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
 const MARKETPLACE_INTENT_RE = /\b(?:marketplace|installed\s+(?:capabilities|plugins|mcp|skills)|catalog)\b/i;
 const STATUS_INTENT_RE = /\b(?:dashboard|system\s+status|health|audit\s+logs?|recent\s+activity|usage|token\s+usage|how\s+is\s+the\s+system|browser\s+status|env\s+readiness|active\s+agents?)\b/i;
 const RESEARCH_INTENT_RE = /\b(?:research|investigate|shortlist|search\s+github|github\s+repos?|internships?|scrape|crawl|browse\s+https?)\b/i;
@@ -173,6 +202,7 @@ const UI_NAV_RULES = [
   { view: 'dashboard', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?dashboard\b/i },
   { view: 'chat', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?chat\b/i },
   { view: 'agents', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?agents?\b/i },
+  { view: 'browser', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?browser\b/i },
   { view: 'skills', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?skills?\b/i },
   { view: 'marketplace', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?marketplace\b/i },
   { view: 'vault', regex: /\b(?:open|go\s+to|show|switch\s+to)\s+(?:the\s+)?(?:vault|memory|obsidian)\b/i },
@@ -734,28 +764,32 @@ function buildVoiceHarnessSystemPrompt({ tone, memoryContext, toolSummary, inven
   const parts = [
     'You are EvoHarness, a real-time voice-first AI engineering assistant.',
     'Keep responses concise, natural, and spoken-first (no markdown tables or code dumps in speech; summarize clearly in 2-4 short sentences).',
+    'Continuous Dialogue Rule: Never wrap up or end a turn with "let me know if you need anything else" or "goodbye". Leave the floor open naturally across long multi-turn conversations.',
     tone ? `Voice tone preset: ${tone}.` : '',
   ];
   if (memoryContext?.rolling_summary) {
-    parts.push(`Rolling conversation summary:\n${String(memoryContext.rolling_summary).slice(0, 1600)}`);
+    parts.push(`Rolling conversation summary (Tier 2):\n${truncateChars(memoryContext.rolling_summary, BRIDGE_TIER2_MAX_CHARS)}`);
   }
   if (memoryContext?.obsidian_recall) {
+    const recallSlice = Array.isArray(memoryContext.obsidian_recall)
+      ? memoryContext.obsidian_recall.slice(0, BRIDGE_TIER3_MAX_ITEMS)
+      : memoryContext.obsidian_recall;
     const recallText =
-      typeof memoryContext.obsidian_recall === 'string'
-        ? memoryContext.obsidian_recall
-        : JSON.stringify(memoryContext.obsidian_recall).slice(0, 1800);
-    parts.push(`Obsidian recall:\n${recallText}`);
+      typeof recallSlice === 'string'
+        ? truncateChars(recallSlice, 1400)
+        : truncateChars(JSON.stringify(recallSlice), 1400);
+    parts.push(`Long-term recall (Tier 3, top-3):\n${recallText}`);
   }
   if (Array.isArray(inventory) && inventory.length > 0) {
     const names = inventory
       .filter((i) => i.status === 'ready')
-      .slice(0, 20)
+      .slice(0, 16)
       .map((i) => `${i.id}(${i.source})`)
       .join(', ');
     if (names) parts.push(`Active local skills/tools: ${names}`);
   }
   if (toolSummary) {
-    parts.push(`Tool results to ground your answer:\n${toolSummary}`);
+    parts.push(`Tool results to ground your answer:\n${truncateChars(toolSummary, 3000)}`);
   }
   return parts.filter(Boolean).join('\n\n');
 }
@@ -1597,8 +1631,8 @@ export async function handleHarnessStream(req, res, deps = {}) {
         if (fcKey && !orchestrator.browserAgent.firecrawlApiKey) {
           orchestrator.browserAgent.firecrawlApiKey = fcKey;
         }
-        const nav = await orchestrator.browserAgent.open(targetUrl);
-        const snap = await orchestrator.browserAgent.snapshot(nav.tabId);
+        const nav = await withTimeout(orchestrator.browserAgent.open(targetUrl), HARNESS_TOOL_TIMEOUT_MS, 'browser-agent');
+        const snap = await withTimeout(orchestrator.browserAgent.snapshot(nav.tabId), HARNESS_TOOL_TIMEOUT_MS, 'browser-agent');
         const modeLabel = snap.mode || orchestrator.browserAgent.mode || 'browser';
         const excerpt = String(snap.markdown || '').replace(/\s+/g, ' ').trim().slice(0, 520);
         emitSse(
@@ -1639,6 +1673,71 @@ export async function handleHarnessStream(req, res, deps = {}) {
           secretsVault
         );
         toolFindings.push(`Browser tool could not open ${targetUrl}: ${errMsg}`);
+      }
+    } else if (
+      WEB_SEARCH_INTENT_RE.test(utterance) &&
+      extractedUrls.length === 0 &&
+      orchestrator?.browserAgent &&
+      typeof orchestrator.browserAgent.search === 'function'
+    ) {
+      const searchQuery = String(utterance)
+        .replace(/^(?:please\s+)?(?:search\s+(?:the\s+)?(?:web|online|internet|browser)\s+(?:for)?|google|look\s+up|find\s+online|live\s+(?:data|info|news|search)\s+(?:for|on|about)?)\s*/i, '')
+        .trim() || utterance;
+      emitSse(
+        res,
+        'tool_call_start',
+        { tool_name: 'browser-agent', summary: `Searching web for "${searchQuery.slice(0, 80)}"` },
+        secretsVault
+      );
+      toolsUsed.push('browser-agent');
+      try {
+        const fcKey =
+          secretsVault?.getScopedEnv?.('firecrawl', ['FIRECRAWL_API_KEY'])?.FIRECRAWL_API_KEY ||
+          process.env.FIRECRAWL_API_KEY ||
+          '';
+        if (fcKey && !orchestrator.browserAgent.firecrawlApiKey) {
+          orchestrator.browserAgent.firecrawlApiKey = fcKey;
+        }
+        const sr = await withTimeout(
+          orchestrator.browserAgent.search(searchQuery, { limit: 5 }),
+          HARNESS_TOOL_TIMEOUT_MS,
+          'browser-search'
+        );
+        const items = sr?.results || [];
+        emitSse(
+          res,
+          'tool_call_end',
+          {
+            tool_name: 'browser-agent',
+            status: 'done',
+            summary: `Found ${items.length} live result(s) via ${sr.provider || 'browser'}`,
+          },
+          secretsVault
+        );
+        if (items.length > 0) {
+          emitSse(
+            res,
+            'rich_card',
+            {
+              card_type: 'link',
+              title: `Web Search (${items.length})`,
+              payload: {
+                items: items.map((i) => ({ title: i.title, url: i.url, provider: sr.provider })),
+              },
+            },
+            secretsVault
+          );
+          toolFindings.push(
+            `Live web search (${sr.provider}) found ${items.length} result(s) for "${searchQuery}": ` +
+              items.slice(0, 3).map((i) => `${i.title}${i.snippet ? ` — ${i.snippet.slice(0, 110)}` : ''}`).join('; ')
+          );
+        } else {
+          toolFindings.push(`Live web search for "${searchQuery}" returned 0 results.`);
+        }
+      } catch (err) {
+        const errMsg = sanitize(err?.message || 'Browser search failed', secretsVault);
+        emitSse(res, 'tool_call_end', { tool_name: 'browser-agent', status: 'error', summary: errMsg }, secretsVault);
+        toolFindings.push(`Live web search failed: ${errMsg}`);
       }
     } else if (BROWSER_INTENT_RE.test(utterance) && extractedUrls.length === 0) {
       const info =
@@ -1998,14 +2097,14 @@ export async function handleHarnessStream(req, res, deps = {}) {
 
     if (clientClosed) return;
 
-    // 4. Stream spoken-first final answer via LLMRouter (or honest local fallback)
+    // 4. Stream spoken-first final answer via LLMRouter (or honest local fallback) with bounded token budget
     let finalText = '';
     if (runtime) {
       const historyMsgs = Array.isArray(memory_context?.hot_window)
         ? memory_context.hot_window
-            .slice(-10)
+            .slice(-BRIDGE_TIER1_MAX_TURNS)
             .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-            .map((m) => ({ role: m.role, content: m.content }))
+            .map((m) => ({ role: m.role, content: truncateChars(m.content, 1200) }))
         : [];
       const messages = [...historyMsgs, { role: 'user', content: utterance }];
       const systemPrompt = buildVoiceHarnessSystemPrompt({
@@ -2014,6 +2113,12 @@ export async function handleHarnessStream(req, res, deps = {}) {
         toolSummary: toolFindings.join('\n'),
         inventory: localInventory,
       });
+      // Enforce hard per-turn token budget by trimming oldest history turns first
+      let totalTokens = estimateTokensSimple(systemPrompt) + messages.reduce((acc, m) => acc + estimateTokensSimple(m.content) + 4, 0);
+      while (totalTokens > BRIDGE_MAX_INPUT_TOKENS && messages.length > 1) {
+        const dropped = messages.shift();
+        totalTokens -= estimateTokensSimple(dropped.content) + 4;
+      }
 
       const adapter = createLLMProvider({
         providerId: runtime.providerId,

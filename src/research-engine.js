@@ -153,21 +153,39 @@ export class ResearchEngine {
       return this.customProviders.playwright(query, options);
     }
 
-    if (!this.browserAgent || !Array.isArray(options.urls) || options.urls.length === 0) {
+    if (!this.browserAgent) {
       return { findings: [] };
     }
 
     const findings = [];
-    for (const targetUrl of options.urls) {
-      if (!isValidHttpUrl(targetUrl)) continue;
-      await this.browserAgent.navigate(targetUrl);
-      const snap = await this.browserAgent.snapshot();
-      if (snap.markdown) {
+    if (Array.isArray(options.urls) && options.urls.length > 0) {
+      for (const targetUrl of options.urls) {
+        if (!isValidHttpUrl(targetUrl)) continue;
+        await this.browserAgent.navigate(targetUrl);
+        const snap = await this.browserAgent.snapshot();
+        if (snap.markdown) {
+          findings.push({
+            claim: snap.markdown.slice(0, 500),
+            sourceUrl: snap.url || targetUrl,
+            provider: 'playwright',
+            confidence: 0.65,
+            verified: false,
+          });
+        }
+      }
+    } else if (
+      typeof this.browserAgent.search === 'function' &&
+      query &&
+      (options.useBrowserSearch === true || options._allowBrowserSearchFallback === true)
+    ) {
+      const searchRes = await this.browserAgent.search(query, { limit: options.limit || 5 });
+      for (const r of searchRes?.results || []) {
+        if (!isValidHttpUrl(r.url)) continue;
         findings.push({
-          claim: snap.markdown.slice(0, 500),
-          sourceUrl: snap.url || targetUrl,
-          provider: 'playwright',
-          confidence: 0.65,
+          claim: `${r.title}${r.snippet ? ` — ${r.snippet}` : ''}`.slice(0, 500),
+          sourceUrl: r.url,
+          provider: `browser:${searchRes.provider || 'search'}`,
+          confidence: 0.68,
           verified: false,
         });
       }
@@ -214,7 +232,7 @@ export class ResearchEngine {
     const steps = [
       { name: 'firecrawl', fn: () => this._queryFirecrawl(query, options) },
       { name: 'github', fn: () => this._queryGitHub(query, options) },
-      { name: 'playwright', fn: () => this._queryPlaywright(query, options) },
+      { name: 'playwright', fn: () => this._queryPlaywright(query, { ...options, _allowBrowserSearchFallback: rawFindings.length === 0 }) },
       { name: 'mcp', fn: () => this._queryMcpProviders(query, options) },
     ];
 

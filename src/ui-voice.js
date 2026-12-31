@@ -489,10 +489,16 @@ class EvoVoiceController {
     this.awaitingFirstAudio = false;
     this.lastUserTranscript = '';
 
-    // WebSocket
+    // WebSocket & heartbeat auto-reconnect (same session_id preserved across reconnects)
     this.ws = null;
     this.wsConnecting = false;
+    this.intentionalClose = false;
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.heartbeatWatchdog = null;
+    this.lastHeartbeatAt = 0;
     this.lastAudioMeta = null;
+    this.lastDiag = null;
 
     // Web Audio API (AnalyserNode fftSize=256, smoothingTimeConstant=0.75)
     this.audioCtx = null;
@@ -1800,31 +1806,35 @@ class EvoVoiceController {
       const dt = (now - this.lastFrameTime) / 1000;
       this.lastFrameTime = now;
 
-      // 1. Sample real AnalyserNode RMS energy (or syllable pulse during Direct browser speechSynthesis)
+      // 1. Sample real AnalyserNode RMS energy (decoupled from playback errors via try/catch)
       let rms = 0;
-      if (this.agentState === 'speaking' && this.directMode) {
-        rms = this.directPulseRms > 0 ? this.directPulseRms : 0.08 + 0.07 * Math.abs(Math.sin(now / 110));
-      } else if (this.agentState === 'speaking' && this.ttsAnalyser && this.ttsTimeData) {
-        this.ttsAnalyser.getByteTimeDomainData(this.ttsTimeData);
-        let sum = 0;
-        for (let i = 0; i < this.ttsTimeData.length; i += 1) {
-          const norm = (this.ttsTimeData[i] - 128) / 128;
-          sum += norm * norm;
+      try {
+        if (this.agentState === 'speaking' && this.directMode) {
+          rms = this.directPulseRms > 0 ? this.directPulseRms : 0.08 + 0.07 * Math.abs(Math.sin(now / 110));
+        } else if (this.agentState === 'speaking' && this.ttsAnalyser && this.ttsTimeData) {
+          this.ttsAnalyser.getByteTimeDomainData(this.ttsTimeData);
+          let sum = 0;
+          for (let i = 0; i < this.ttsTimeData.length; i += 1) {
+            const norm = (this.ttsTimeData[i] - 128) / 128;
+            sum += norm * norm;
+          }
+          rms = Math.sqrt(sum / this.ttsTimeData.length);
+        } else if (
+          (this.agentState === 'listening' || this.agentState === 'idle') &&
+          !this.muted &&
+          this.micAnalyser &&
+          this.micTimeData
+        ) {
+          this.micAnalyser.getByteTimeDomainData(this.micTimeData);
+          let sum = 0;
+          for (let i = 0; i < this.micTimeData.length; i += 1) {
+            const norm = (this.micTimeData[i] - 128) / 128;
+            sum += norm * norm;
+          }
+          rms = Math.sqrt(sum / this.micTimeData.length);
         }
-        rms = Math.sqrt(sum / this.ttsTimeData.length);
-      } else if (
-        (this.agentState === 'listening' || this.agentState === 'idle') &&
-        !this.muted &&
-        this.micAnalyser &&
-        this.micTimeData
-      ) {
-        this.micAnalyser.getByteTimeDomainData(this.micTimeData);
-        let sum = 0;
-        for (let i = 0; i < this.micTimeData.length; i += 1) {
-          const norm = (this.micTimeData[i] - 128) / 128;
-          sum += norm * norm;
-        }
-        rms = Math.sqrt(sum / this.micTimeData.length);
+      } catch {
+        rms = 0;
       }
 
       this.lastRms = rms;
@@ -2011,8 +2021,16 @@ class EvoVoiceController {
         this.pendingEncodedChunks.push(new Uint8Array(arrayBuffer));
 
         const combined = this._concatUint8Arrays(this.pendingEncodedChunks);
+        let decodeTimer = null;
         try {
-          const decoded = await this.audioCtx.decodeAudioData(combined.buffer.slice(0));
+          if (this.audioCtx && this.audioCtx.state === 'suspended') {
+            await this.audioCtx.resume().catch(() => {});
+          }
+          const decodePromise = this.audioCtx.decodeAudioData(combined.buffer.slice(0));
+          const timeoutPromise = new Promise((_, reject) => {
+            decodeTimer = setTimeout(() => reject(new Error('Audio decode timed out after 4s')), 4000);
+          });
+          const decoded = await Promise.race([decodePromise, timeoutPromise]);
           this.pendingEncodedChunks = [];
           if (this._isCancelledTurn(chunkTurnId)) {
             this.droppedStaleChunks += 1;
@@ -2023,15 +2041,18 @@ class EvoVoiceController {
           const errText = String(err?.message || err);
           this.lastDecodeError = errText;
           console.warn('[EvoVoice] decodeAudioData failed:', err);
-          if (metaAtEnqueue.complete_clause === true) {
+          // Drop corrupted frame so queue never stalls or freezes isSpeakingPlayback
+          if (metaAtEnqueue.complete_clause === true || /timed out/i.test(errText)) {
             this.pendingEncodedChunks = [];
             this.showError({
               title: 'Audio Decode Error',
-              message: `Could not decode voice audio chunk (${errText}).`,
+              message: `Skipped corrupted audio chunk (${errText}).`,
               warn: true,
               code: 'audio_decode_error',
             });
           }
+        } finally {
+          clearTimeout(decodeTimer);
         }
       })
       .catch((err) => {
@@ -2063,6 +2084,9 @@ class EvoVoiceController {
   async _playDecodedBuffer(audioBuffer, chunkTurnId) {
     if (this._isCancelledTurn(chunkTurnId)) return;
     await this._ensureAudioContext();
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      await this.audioCtx.resume().catch(() => {});
+    }
     if (this._isCancelledTurn(chunkTurnId) || !this.audioCtx || !this.ttsGain) return;
 
     const src = this.audioCtx.createBufferSource();
@@ -2081,7 +2105,12 @@ class EvoVoiceController {
       this._setAgentState('speaking');
     }
 
-    src.onended = () => {
+    let cleaned = false;
+    let safetyTimer = null;
+    const finishSource = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(safetyTimer);
       this.activeSources.delete(src);
       this.audioPlayEnds += 1;
       try { src.disconnect(); } catch {}
@@ -2095,11 +2124,18 @@ class EvoVoiceController {
       }
     };
 
+    src.onended = finishSource;
+    const maxPlaybackMs = Math.max(Math.ceil(audioBuffer.duration * 1000) + 2500, 4000);
+    safetyTimer = setTimeout(() => {
+      try { src.stop(0); } catch {}
+      finishSource();
+    }, maxPlaybackMs);
+
     try {
       src.start(startAt);
       this.audioPlayStarts += 1;
     } catch (err) {
-      this.activeSources.delete(src);
+      finishSource();
       this.lastDecodeError = String(err?.message || err);
       console.warn('[EvoVoice] AudioBufferSourceNode.start failed:', err);
     }
@@ -2321,6 +2357,8 @@ class EvoVoiceController {
     }
 
     const wsUrl = `${this.gatewayConfig.ws_url}/${encodeURIComponent(this.sessionId)}`;
+    this.intentionalClose = false;
+    this._clearReconnectTimers();
     this._closeSocket();
 
     try {
@@ -2331,6 +2369,9 @@ class EvoVoiceController {
       ws.onopen = () => {
         this.wsConnecting = false;
         this.isActive = true;
+        this.reconnectAttempts = 0;
+        this.lastHeartbeatAt = Date.now();
+        this._startHeartbeatWatchdog();
         this._resetSessionTurnState();
         this._updateTriggerState();
         this._setGatewayStatus('ok', 'Connected');
@@ -2350,6 +2391,7 @@ class EvoVoiceController {
       };
 
       ws.onmessage = (event) => {
+        this.lastHeartbeatAt = Date.now();
         if (event.data instanceof ArrayBuffer) {
           this._handleBinaryAudioFrame(event.data);
           return;
@@ -2361,13 +2403,18 @@ class EvoVoiceController {
 
       ws.onerror = () => {
         this.wsConnecting = false;
-        this._setGatewayStatus('err', 'Socket error');
+        this._setGatewayStatus('warn', 'Reconnecting…');
       };
 
       ws.onclose = (ev) => {
         this.wsConnecting = false;
+        this._stopHeartbeatWatchdog();
         if (this.ws === ws) this.ws = null;
-        if (this.isActive && ev.code !== 1000) {
+        this.isActive = false;
+        this._updateTriggerState();
+        if (!this.intentionalClose && this.isOpen && !this.directMode) {
+          this._scheduleReconnect(ev.code, ev.reason);
+        } else if (ev.code !== 1000 && this.isOpen) {
           this._setGatewayStatus('err', 'Disconnected');
           this.showError({
             title: 'Voice Connection Closed',
@@ -2377,8 +2424,6 @@ class EvoVoiceController {
             ],
           });
         }
-        this.isActive = false;
-        this._updateTriggerState();
       };
     } catch (err) {
       this.wsConnecting = false;
@@ -2389,6 +2434,48 @@ class EvoVoiceController {
         actions: [{ label: 'Retry', onClick: () => this._connectSession() }],
       });
     }
+  }
+
+  _startHeartbeatWatchdog() {
+    this._stopHeartbeatWatchdog();
+    this.heartbeatWatchdog = setInterval(() => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.intentionalClose || this.directMode) return;
+      const silentMs = Date.now() - (this.lastHeartbeatAt || Date.now());
+      if (silentMs > 28000) {
+        console.warn('[EvoVoice] Missed server heartbeat (>28s), forcing reconnect with same session_id');
+        try { this.ws.close(4000, 'heartbeat_timeout'); } catch {}
+      }
+    }, 5000);
+  }
+
+  _stopHeartbeatWatchdog() {
+    if (this.heartbeatWatchdog) {
+      clearInterval(this.heartbeatWatchdog);
+      this.heartbeatWatchdog = null;
+    }
+  }
+
+  _clearReconnectTimers() {
+    this._stopHeartbeatWatchdog();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  _scheduleReconnect(code, reason) {
+    if (this.reconnectTimer || this.intentionalClose || !this.isOpen) return;
+    const delays = [500, 1000, 2000, 5000];
+    const delayMs = delays[Math.min(this.reconnectAttempts, delays.length - 1)];
+    this.reconnectAttempts += 1;
+    this._setGatewayStatus('warn', `Reconnecting (${Math.round(delayMs / 100) / 10}s)…`);
+    console.info(`[EvoVoice] Auto-reconnect attempt #${this.reconnectAttempts} in ${delayMs}ms (code=${code} reason=${reason || ''}, session=${this.sessionId})`);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.intentionalClose && this.isOpen && !this.ws) {
+        this._connectSession();
+      }
+    }, delayMs);
   }
 
   _closeSocket() {
@@ -2424,6 +2511,23 @@ class EvoVoiceController {
     const type = msg.type;
 
     switch (type) {
+      case 'ping': {
+        this.lastHeartbeatAt = Date.now();
+        this._sendJson({ type: 'pong', ts: msg.ts || Date.now() });
+        break;
+      }
+
+      case 'ui_action': {
+        if (msg.action === 'navigate' && msg.view) {
+          const b = window.__evoChatBridge;
+          if (b && typeof b.activateView === 'function') {
+            b.activateView(msg.view);
+            if (msg.view !== 'chat') this.minimize();
+          }
+        }
+        break;
+      }
+
       case 'agent_state': {
         const next = msg.state || 'idle';
         const tool = msg.tool_name || msg.active_tool || msg.label || '';
@@ -2509,6 +2613,14 @@ class EvoVoiceController {
           } catch (err) {
             console.warn('[EvoVoice] Chat store finalize failed:', err);
           }
+          this.lastDiag = {
+            turnId: this.activeTurnId,
+            ttfaMs: this.lastTtfaMs,
+            wsState: this.ws ? this.ws.readyState : -1,
+            sessionId: this.sessionId,
+            droppedStaleChunks: this.droppedStaleChunks,
+          };
+          console.debug('[EvoVoice] TURN_DIAG', this.lastDiag);
         }
         break;
       }
@@ -3050,6 +3162,8 @@ class EvoVoiceController {
   }
 
   endSession() {
+    this.intentionalClose = true;
+    this._clearReconnectTimers();
     this.toggleToneDrawer(false);
     this.toggleStackPopover(false);
     this._stopAllPlayback();

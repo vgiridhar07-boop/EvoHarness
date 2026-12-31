@@ -126,6 +126,72 @@ function extractLinks(html = '', baseUrl = '', limit = 20) {
   return out;
 }
 
+function decodeHtmlEntities(str = '') {
+  return String(str)
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
+}
+
+function decodeDuckDuckGoRedirect(rawHref = '') {
+  const clean = decodeHtmlEntities(String(rawHref || '').trim());
+  if (!clean) return '';
+  try {
+    const abs = clean.startsWith('//') ? `https:${clean}` : clean;
+    const parsed = new URL(abs, 'https://duckduckgo.com');
+    const uddg = parsed.searchParams.get('uddg');
+    if (uddg) return decodeURIComponent(uddg);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return '';
+}
+
+export function parseDuckDuckGoResults(html = '', limit = 8) {
+  const results = [];
+  const seen = new Set();
+  const src = String(html || '');
+
+  // Primary: DuckDuckGo HTML endpoint (<a class="result__a" href="...">Title</a> + result__snippet)
+  const blockRx = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]{0,1600}?)(?=<a[^>]*class="[^"]*result__a|$)/gi;
+  let m;
+  while ((m = blockRx.exec(src)) && results.length < limit) {
+    const url = decodeDuckDuckGoRedirect(m[1]);
+    if (!url || !isSafePublicUrl(url).safe || seen.has(url)) continue;
+    const title = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    const snipMatch = m[3].match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
+    const snippet = snipMatch
+      ? decodeHtmlEntities(snipMatch[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
+      : '';
+    if (!title) continue;
+    seen.add(url);
+    results.push({ title, url, snippet: snippet.slice(0, 320), provider: 'duckduckgo' });
+  }
+
+  // Fallback: DuckDuckGo Lite endpoint (<a rel="nofollow" href="..." class="result-link">)
+  if (results.length === 0) {
+    const liteRx = /<a[^>]*class="[^"]*result-link[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    while ((m = liteRx.exec(src)) && results.length < limit) {
+      const url = decodeDuckDuckGoRedirect(m[1]);
+      if (!url || !isSafePublicUrl(url).safe || seen.has(url)) continue;
+      const title = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+      if (!title) continue;
+      seen.add(url);
+      results.push({ title, url, snippet: '', provider: 'duckduckgo-lite' });
+    }
+  }
+
+  return results;
+}
+
 /**
  * Simple deterministic HTML-to-Markdown fallback when running outside a DOM
  * or when extracting clean markdown from page text/HTML.
@@ -207,7 +273,118 @@ export class BrowserAgent {
       httpFallbackEnabled: this.allowHttpFallback,
       managedFallbackEnabled: this.allowManagedFallback,
       availableModes,
+      searchSupported: true,
       ready: availableModes.length > 0,
+    };
+  }
+
+  /**
+   * Performs live web search using the inbuilt browser tool.
+   * Priority: Firecrawl Search API (when configured) -> DuckDuckGo HTML -> DuckDuckGo Lite.
+   * Never fabricates results; returns [] with warning if upstream search is unavailable.
+   * @param {string} query
+   * @param {{ limit?: number }} [options]
+   */
+  async search(query, options = {}) {
+    assertToolAllowed(this.role, 'playwright_snapshot', this.auditLogPath);
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) {
+      throw new Error('Search query is required.');
+    }
+    const limit = Math.max(1, Math.min(20, Number(options.limit) || 8));
+    const warnings = [];
+    let results = [];
+    let provider = 'none';
+
+    const fcKey = this.firecrawlApiKey || process.env.FIRECRAWL_API_KEY || '';
+    if (fcKey && typeof this.fetchImpl === 'function') {
+      try {
+        const fcRes = await this.fetchImpl('https://api.firecrawl.dev/v1/search', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${fcKey}`,
+          },
+          body: JSON.stringify({ query: cleanQuery, limit }),
+          signal: AbortSignal.timeout(this.httpTimeoutMs),
+        });
+        if (fcRes.ok) {
+          const data = await fcRes.json();
+          const items = Array.isArray(data?.data) ? data.data : [];
+          for (const item of items) {
+            const url = String(item?.url || '').trim();
+            if (!url || !isSafePublicUrl(url).safe) continue;
+            const snippet = String(item?.description || item?.markdown || '').replace(/\s+/g, ' ').trim().slice(0, 320);
+            results.push({
+              title: redactSecrets(String(item?.title || url), this.extraSecrets),
+              url,
+              snippet: redactSecrets(snippet, this.extraSecrets),
+              provider: 'firecrawl',
+            });
+            if (results.length >= limit) break;
+          }
+          if (results.length > 0) provider = 'firecrawl';
+        } else {
+          warnings.push(`Firecrawl search HTTP ${fcRes.status}; falling back to live web search.`);
+        }
+      } catch (err) {
+        warnings.push(`Firecrawl search error: ${redactSecrets(err?.message || String(err), this.extraSecrets)}`);
+      }
+    }
+
+    if (results.length === 0 && typeof this.fetchImpl === 'function') {
+      const endpoints = [
+        { name: 'duckduckgo', url: `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}` },
+        { name: 'duckduckgo-lite', url: `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(cleanQuery)}` },
+      ];
+      for (const ep of endpoints) {
+        try {
+          const resp = await this.fetchImpl(ep.url, {
+            method: 'GET',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            signal: AbortSignal.timeout(this.httpTimeoutMs),
+          });
+          if (!resp.ok) {
+            warnings.push(`${ep.name} returned HTTP ${resp.status}`);
+            continue;
+          }
+          const html = (await resp.text()).slice(0, MAX_HTTP_BODY_BYTES);
+          const parsed = parseDuckDuckGoResults(html, limit);
+          if (parsed.length > 0) {
+            results = parsed.map((r) => ({
+              ...r,
+              title: redactSecrets(r.title, this.extraSecrets),
+              snippet: redactSecrets(r.snippet, this.extraSecrets),
+            }));
+            provider = ep.name;
+            break;
+          }
+          warnings.push(`${ep.name} returned 0 parseable results`);
+        } catch (err) {
+          warnings.push(`${ep.name} error: ${redactSecrets(err?.message || String(err), this.extraSecrets)}`);
+        }
+      }
+    }
+
+    const sanitized = results.filter((r) => scanUntrustedInput(`${r.title}\n${r.snippet}`).riskLevel !== 'critical');
+    this._recordLog({
+      action: 'search',
+      target: cleanQuery,
+      status: sanitized.length > 0 ? 'ok' : 'error',
+      details: { provider, count: sanitized.length, warnings },
+    });
+
+    return {
+      ok: true,
+      query: cleanQuery,
+      provider,
+      results: sanitized,
+      warnings,
+      fetchedAt: new Date().toISOString(),
     };
   }
 

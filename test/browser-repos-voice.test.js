@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { BrowserAgent, isSafePublicUrl } from '../src/browser-agent.js';
+import { BrowserAgent, isSafePublicUrl, parseDuckDuckGoResults } from '../src/browser-agent.js';
 import { createSkillRegistry } from '../src/skill-registry.js';
 import { PluginStore } from '../src/plugin-store.js';
 import { HarnessOrchestrator } from '../src/orchestrator.js';
@@ -175,6 +175,13 @@ test('ui-server exposes browser, repositories, and full voice internal tools ove
     auditLogPath,
   });
   const mockFetch = async (url) => {
+    if (url.startsWith('https://html.duckduckgo.com/html/')) {
+      return new Response(
+        '<div><a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fnodejs.org%2Fen%2Fabout%2Fprevious-releases">Node.js Releases</a><a class="result__snippet">Official Node.js 22 LTS release schedule.</a></div>' +
+        '<div><a class="result__a" href="http://127.0.0.1:9999/secret">Private Blocked</a><a class="result__snippet">Should be filtered out.</a></div>',
+        { status: 200, headers: { 'Content-Type': 'text/html' } }
+      );
+    }
     if (url === 'https://example.com/hello') {
       return new Response(
         '<html><head><title>Hello Site</title></head><body><h1>Welcome</h1><p>Serverless browser works.</p></body></html>',
@@ -350,6 +357,50 @@ test('ui-server exposes browser, repositories, and full voice internal tools ove
       ).text()
     );
     assert.ok(mkEvents.some((e) => e.event === 'tool_call_start' && e.data.tool_name === 'marketplace'));
+
+    // 10. parseDuckDuckGoResults filters SSRF URLs & POST /api/browser/search works
+    const parsedDdg = parseDuckDuckGoResults(
+      '<a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org">Ex</a><a class="result__snippet">Hello</a>' +
+      '<a class="result__a" href="http://169.254.169.254/latest">Bad</a><a class="result__snippet">SSRF</a>'
+    );
+    assert.equal(parsedDdg.length, 1);
+    assert.equal(parsedDdg[0].url, 'https://example.org');
+
+    const bSearch = await (
+      await fetch(`${baseUrl}/api/browser/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'Node 22 release notes', limit: 5 }),
+      })
+    ).json();
+    assert.equal(bSearch.ok, true);
+    assert.equal(bSearch.provider, 'duckduckgo');
+    assert.equal(bSearch.results.length, 1);
+    assert.equal(bSearch.results[0].url, 'https://nodejs.org/en/about/previous-releases');
+
+    // 11. Voice stream: live web search via browser-agent & ui_action -> browser view
+    const wsEvents = parseSseEvents(
+      await (
+        await fetch(`${baseUrl}/api/harness/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: 's6', utterance: 'Search the web for Node 22 release notes', channel: 'voice' }),
+        })
+      ).text()
+    );
+    assert.ok(wsEvents.some((e) => e.event === 'tool_call_start' && e.data.tool_name === 'browser-agent'));
+    assert.match(wsEvents.find((e) => e.event === 'done').data.final_text, /Node\.js Releases/);
+
+    const navBr = parseSseEvents(
+      await (
+        await fetch(`${baseUrl}/api/harness/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: 's7', utterance: 'Open the browser', channel: 'voice' }),
+        })
+      ).text()
+    );
+    assert.ok(navBr.some((e) => e.event === 'ui_action' && e.data.view === 'browser'));
   } finally {
     invalidateVaultIndex(vaultPath);
     await ui.stop();

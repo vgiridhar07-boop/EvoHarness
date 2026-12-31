@@ -769,6 +769,37 @@ export function createUiServer(options = {}) {
         });
       }
 
+      if (req.method === 'POST' && pathname === '/api/browser/search') {
+        const body = await readJsonBody(req);
+        const query = String(body?.query || body?.q || '').trim();
+        if (!query) {
+          return respond(res, 400, { ok: false, error: 'query is required' });
+        }
+        const browserAgent = orchestrator.browserAgent;
+        if (!browserAgent || typeof browserAgent.search !== 'function') {
+          return respond(res, 503, { ok: false, error: 'BrowserAgent search is not configured' });
+        }
+        try {
+          const fcKey =
+            secretsVault.getScopedEnv('firecrawl', ['FIRECRAWL_API_KEY']).FIRECRAWL_API_KEY ||
+            process.env.FIRECRAWL_API_KEY ||
+            '';
+          if (fcKey && !browserAgent.firecrawlApiKey) {
+            browserAgent.firecrawlApiKey = fcKey;
+          }
+          const searchResult = await browserAgent.search(query, {
+            limit: Math.max(1, Math.min(20, Number(body?.limit) || 8)),
+          });
+          return respond(res, 200, searchResult);
+        } catch (err) {
+          return respond(res, 502, {
+            ok: false,
+            code: err?.code || 'BROWSER_SEARCH_ERROR',
+            error: err?.message || 'Browser search failed',
+          });
+        }
+      }
+
       if (
         req.method === 'POST' &&
         (pathname === '/api/browser/open' || pathname === '/api/browser/snapshot' || pathname === '/api/browser/fetch')
