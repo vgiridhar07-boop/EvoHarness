@@ -370,6 +370,103 @@ export class BrowserAgent {
       }
     }
 
+    // Serverless-safe zero-key public JSON API fallback (Wikipedia + Hacker News Algolia + GitHub)
+    // when Firecrawl isn't configured and DuckDuckGo rejects datacenter IPs (HTTP 403).
+    if (results.length === 0 && typeof this.fetchImpl === 'function') {
+      const seenUrls = new Set();
+      const pushUnique = (item) => {
+        if (!item?.url || !isSafePublicUrl(item.url).safe || seenUrls.has(item.url)) return;
+        seenUrls.add(item.url);
+        results.push({
+          title: redactSecrets(String(item.title || item.url).slice(0, 180), this.extraSecrets),
+          url: item.url,
+          snippet: redactSecrets(String(item.snippet || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 320), this.extraSecrets),
+          provider: item.provider,
+        });
+      };
+
+      const apiTasks = [
+        // 1. Wikipedia Search API (with snippets)
+        (async () => {
+          const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=${Math.min(limit, 5)}&format=json`;
+          const resp = await this.fetchImpl(url, {
+            method: 'GET',
+            headers: { 'User-Agent': 'EvoHarness/1.0 (https://evoharness.vercel.app)' },
+            signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6000)),
+          });
+          if (!resp.ok) throw new Error(`Wikipedia HTTP ${resp.status}`);
+          const data = await resp.json();
+          const items = Array.isArray(data?.query?.search) ? data.query.search : [];
+          return items.map((it) => ({
+            title: it.title,
+            url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(it.title || '').replace(/\s+/g, '_'))}`,
+            snippet: decodeHtmlEntities(it.snippet || ''),
+            provider: 'wikipedia',
+          }));
+        })(),
+        // 2. Hacker News Algolia Search API (live tech/news web links)
+        (async () => {
+          const url = `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(cleanQuery)}&hitsPerPage=${Math.min(limit, 5)}`;
+          const resp = await this.fetchImpl(url, {
+            method: 'GET',
+            headers: { 'User-Agent': 'EvoHarness/1.0' },
+            signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6000)),
+          });
+          if (!resp.ok) throw new Error(`HN Algolia HTTP ${resp.status}`);
+          const data = await resp.json();
+          const hits = Array.isArray(data?.hits) ? data.hits : [];
+          return hits
+            .filter((h) => h.url || h.objectID)
+            .map((h) => ({
+              title: h.title || h.story_title || 'Hacker News Discussion',
+              url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+              snippet: `${h.points ?? 0} pts · ${h.num_comments ?? 0} comments${h.author ? ` · by ${h.author}` : ''}`,
+              provider: 'hackernews',
+            }));
+        })(),
+        // 3. GitHub Search API (repositories & docs)
+        (async () => {
+          const headers = {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'EvoHarness/1.0',
+          };
+          if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+          const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(cleanQuery)}&per_page=${Math.min(limit, 4)}`;
+          const resp = await this.fetchImpl(url, {
+            method: 'GET',
+            headers,
+            signal: AbortSignal.timeout(Math.min(this.httpTimeoutMs, 6000)),
+          });
+          if (!resp.ok) throw new Error(`GitHub HTTP ${resp.status}`);
+          const data = await resp.json();
+          const items = Array.isArray(data?.items) ? data.items : [];
+          return items.map((repo) => ({
+            title: repo.full_name,
+            url: repo.html_url,
+            snippet: `${repo.description || 'Repository'} (${repo.stargazers_count ?? 0} stars)`,
+            provider: 'github',
+          }));
+        })(),
+      ];
+
+      const settled = await Promise.allSettled(apiTasks);
+      const usedProviders = new Set();
+      for (const s of settled) {
+        if (s.status === 'fulfilled') {
+          for (const item of s.value) {
+            if (results.length >= limit) break;
+            pushUnique(item);
+            usedProviders.add(item.provider);
+          }
+        } else {
+          warnings.push(redactSecrets(s.reason?.message || String(s.reason), this.extraSecrets));
+        }
+      }
+      if (results.length > 0) {
+        provider = Array.from(usedProviders).join('+');
+      }
+    }
+
     const sanitized = results.filter((r) => scanUntrustedInput(`${r.title}\n${r.snippet}`).riskLevel !== 'critical');
     this._recordLog({
       action: 'search',
