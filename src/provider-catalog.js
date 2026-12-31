@@ -30,12 +30,13 @@ export const ASSIGNABLE_ROLES = Object.freeze([
  */
 export const STARTER_MODEL_CATALOG = Object.freeze({
   google_gemini: [
+    { modelId: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', contextWindow: 1000000, tags: ['fast', 'default'] },
+    { modelId: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', contextWindow: 1000000, tags: ['fast'] },
     { modelId: 'gemini-4-carbon', name: 'Gemini 4 Carbon', contextWindow: 1000000, tags: ['flagship', 'reasoning'] },
     { modelId: 'gemini-4-neon', name: 'Gemini 4 Neon', contextWindow: 1000000, tags: ['frontier', 'agentic'] },
     { modelId: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', contextWindow: 1000000, tags: ['efficient'] },
     { modelId: 'gemini-4-helium', name: 'Gemini 4 Helium', contextWindow: 1000000, tags: ['efficient'] },
     { modelId: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', contextWindow: 1000000, tags: ['fast'] },
-    { modelId: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', contextWindow: 1000000, tags: ['fast', 'budget'] },
   ],
   xai: [
     { modelId: 'grok-4.7', name: 'Grok 4.7 (Build)', contextWindow: 256000, tags: ['flagship', 'coding'] },

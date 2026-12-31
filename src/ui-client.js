@@ -6933,7 +6933,7 @@ export function renderHtmlApp() {
       }
       provSel.value = existing?.providerId || activeProviderId || 'google_gemini';
 
-      const modelInp = mkField('Model ID', Object.assign(document.createElement('input'), { type: 'text', value: existing?.modelId || '', placeholder: 'e.g. gemini-4-neon' }));
+      const modelInp = mkField('Model ID', Object.assign(document.createElement('input'), { type: 'text', value: existing?.modelId || '', placeholder: 'e.g. gemini-3.5-flash-lite' }));
       const roleSel = mkField('Assigned Role / Scope', document.createElement('select'));
       for (const r of ['default', 'orchestrator', 'supervisor', 'planner', 'researcher', 'browser', 'memory', 'evolution', 'auditor']) {
         const opt = el('option', '', r);

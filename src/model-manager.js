@@ -78,9 +78,9 @@ const CLOUD_MODEL_PRESETS = [
     contextWindow: 1000000,
   },
   {
-    id: 'gemini:gemini-4-neon',
-    name: 'Gemini 4 Neon',
-    modelId: 'gemini-4-neon',
+    id: 'gemini:gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    modelId: 'gemini-3.5-flash-lite',
     providerId: 'google_gemini',
     providerType: 'gemini',
     source: 'cloud',
@@ -89,9 +89,9 @@ const CLOUD_MODEL_PRESETS = [
     contextWindow: 1000000,
   },
   {
-    id: 'gemini:gemini-3.5-flash-lite',
-    name: 'Gemini 3.5 Flash-Lite',
-    modelId: 'gemini-3.5-flash-lite',
+    id: 'gemini:gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    modelId: 'gemini-4-neon',
     providerId: 'google_gemini',
     providerType: 'gemini',
     source: 'cloud',
@@ -1196,7 +1196,7 @@ export class ModelManager {
 
     const vaultCfg = this.#resolveVaultProvider(model);
     const apiKey = vaultCfg?.apiKey || (model.apiKeyEnv ? process.env[model.apiKeyEnv] : '');
-    if (vaultCfg?.modelId && model.source !== 'custom') {
+    if (vaultCfg?.modelId && !model.modelId && model.source !== 'custom') {
       model = { ...model, modelId: vaultCfg.modelId };
     }
     if (model.apiKeyEnv && !apiKey) {
@@ -1359,7 +1359,6 @@ export class ModelManager {
   }
 
   async #callGemini(model, messages, systemPrompt, apiKey) {
-    const endpoint = `${model.baseUrl.replace(/\/$/, '')}/models/${encodeURIComponent(model.modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const contents = messages
       .filter((m) => m.role !== 'system')
       .map((m) => ({
@@ -1375,28 +1374,48 @@ export class ModelManager {
     if (model.parameters?.maxTokens) generationConfig.maxOutputTokens = Number(model.parameters.maxTokens);
     if (Object.keys(generationConfig).length > 0) body.generationConfig = generationConfig;
 
-    const res = await this.fetchImpl(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      let detail = '';
+    const base = model.baseUrl.replace(/\/$/, '');
+    const candidates = Array.from(
+      new Set(
+        [model.modelId, 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash']
+          .map((m) => String(m || '').trim())
+          .filter(Boolean)
+      )
+    );
+
+    let lastStatus = 500;
+    let lastDetail = '';
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      const endpoint = `${base}/models/${encodeURIComponent(candidate)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') ?? '';
+        return {
+          reply: text,
+          promptTokens: Number(data?.usageMetadata?.promptTokenCount) || 0,
+          completionTokens: Number(data?.usageMetadata?.candidatesTokenCount) || 0,
+        };
+      }
+      lastStatus = res.status;
+      lastDetail = '';
       try {
         const errJson = await res.json();
-        detail = errJson?.error?.message ? `: ${String(errJson.error.message).slice(0, 180)}` : '';
+        lastDetail = errJson?.error?.message ? String(errJson.error.message).slice(0, 180) : '';
       } catch {
-        detail = '';
+        lastDetail = '';
       }
-      throw new Error(`Gemini error HTTP ${res.status}${detail}`);
+      if ((res.status === 429 || res.status === 404) && i < candidates.length - 1) {
+        continue;
+      }
+      throw new Error(formatProviderHttpError('Google Gemini', res.status, lastDetail));
     }
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') ?? '';
-    return {
-      reply: text,
-      promptTokens: Number(data?.usageMetadata?.promptTokenCount) || 0,
-      completionTokens: Number(data?.usageMetadata?.candidatesTokenCount) || 0,
-    };
+    throw new Error(formatProviderHttpError('Google Gemini', lastStatus, lastDetail));
   }
 }
 

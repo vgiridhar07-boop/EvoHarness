@@ -334,3 +334,41 @@ test('Error normalization, scoped key validation, and AbortSignal cancellation w
   assert.equal(events[0].type, 'error');
   assert.equal(events[0].code, 'ABORTED');
 });
+
+test('Gemini adapter falls back cleanly on HTTP 429 and 404 across generate and stream', async () => {
+  const seenUrls = [];
+  const adapter = createLLMProvider({
+    providerId: 'google_gemini',
+    apiKey: 'AIza-test-key',
+    model: 'gemini-4-neon',
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
+      if (String(url).includes('gemini-4-neon')) {
+        return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 });
+      }
+      if (String(url).includes('streamGenerateContent')) {
+        return new Response('data: {"candidates":[{"content":{"parts":[{"text":"Stream OK"}]}}]}\n\n', {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Fallback OK' }] }, finishReason: 'STOP' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    },
+  });
+
+  const gen = await adapter.generate({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(gen.text, 'Fallback OK');
+  assert.match(seenUrls[0], /gemini-4-neon/);
+  assert.match(seenUrls[1], /gemini-3\.5-flash-lite/);
+
+  const streamEvents = [];
+  for await (const evt of adapter.stream({ messages: [{ role: 'user', content: 'hi' }] })) {
+    streamEvents.push(evt);
+  }
+  assert.equal(streamEvents.some((e) => e.type === 'text_delta' && e.text === 'Stream OK'), true);
+});

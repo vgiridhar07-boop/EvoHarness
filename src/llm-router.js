@@ -394,7 +394,12 @@ function buildGeminiBody(request, capabilities) {
   return { body, useFallbackTools };
 }
 
-const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash'];
+export const GEMINI_FALLBACK_MODELS = Object.freeze([
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
+]);
 
 function getGeminiModelCandidates(requestedModel) {
   return Array.from(new Set([requestedModel, ...GEMINI_FALLBACK_MODELS].map((m) => String(m || '').trim()).filter(Boolean)));
