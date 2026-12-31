@@ -323,6 +323,23 @@ export function createUiServer(options = {}) {
       auditLogPath,
     });
 
+  const persistenceStore = options.persistenceStore || null;
+  const getPersistenceStatus = () => {
+    if (persistenceStore && typeof persistenceStore.getStatus === 'function') {
+      return persistenceStore.getStatus();
+    }
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    return {
+      mode: isServerless ? 'ephemeral' : 'local',
+      configured: false,
+      durable: !isServerless,
+      hasUrl: Boolean(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL),
+      hasServiceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY),
+      lastSyncedAt: null,
+      lastError: null,
+    };
+  };
+
   const respond = (res, code, data) => sendJson(res, code, data, secretsVault);
   let activeRuns = 0;
 
@@ -604,6 +621,7 @@ export function createUiServer(options = {}) {
       capabilityIntel,
       recentActivity,
       notificationsCount: pendingTasks + (mcpCaps.filter((c) => c.status === 'needs_key' || c.status === 'error').length),
+      persistence: getPersistenceStatus(),
       resources,
     };
   };
@@ -862,6 +880,7 @@ export function createUiServer(options = {}) {
           llmProviders: secretsVault.listLlmProviders(),
           apiKeys: secretsVault.listApiKeys(),
           presets: API_KEY_PRESETS,
+          persistence: getPersistenceStatus(),
         });
       }
 

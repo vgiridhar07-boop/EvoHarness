@@ -8,11 +8,13 @@ import { PluginStore } from '../src/plugin-store.js';
 import { createSecretsVault } from '../src/secrets-vault.js';
 import { createMarketplaceManager } from '../src/marketplace-manager.js';
 import { createMarketplaceOrchestrator } from '../src/marketplace-orchestrator.js';
+import { createSupabaseStore, resolveServerlessVaultMasterKey } from '../src/supabase-store.js';
+import { invalidateVaultIndex } from '../src/voice-bridge.js';
 
-let cachedUi = null;
+let cached = null;
 
 function getServerlessUi() {
-  if (cachedUi) return cachedUi;
+  if (cached) return cached;
 
   const tmpRoot = process.env.VERCEL
     ? '/tmp/evoharness'
@@ -38,13 +40,22 @@ function getServerlessUi() {
     fs.mkdirSync(dir, { recursive: true });
   }
 
+  const supabaseStore = createSupabaseStore({
+    files: {
+      secrets_vault: secretsVaultPath,
+      models_config: modelsConfigPath,
+      plugins_config: pluginsConfigPath,
+      marketplace_installed: marketplaceInstalledPath,
+    },
+    vaultDir: vaultPath,
+  });
+
+  const resolvedMasterKey = resolveServerlessVaultMasterKey();
   const secretsVault = createSecretsVault({
     vaultPath: secretsVaultPath,
     masterKeyPath,
     auditLogPath,
-    ...(process.env.EVOHARNESS_VAULT_KEY
-      ? { masterKey: process.env.EVOHARNESS_VAULT_KEY }
-      : {}),
+    ...(resolvedMasterKey ? { masterKey: resolvedMasterKey } : {}),
   });
 
   const orchestrator = new HarnessOrchestrator({
@@ -81,25 +92,53 @@ function getServerlessUi() {
     auditLogPath,
   });
 
-  cachedUi = createUiServer({
+  const ui = createUiServer({
     orchestrator,
     modelManager,
     pluginStore,
     secretsVault,
     marketplaceManager,
     marketplaceOrchestrator,
+    persistenceStore: supabaseStore,
     auditLogPath,
     vaultPath,
     candidatesRoot,
   });
 
-  return cachedUi;
+  cached = { ui, supabaseStore, vaultPath };
+  return cached;
 }
 
 export default async function handler(req, res) {
-  const ui = getServerlessUi();
+  const { ui, supabaseStore, vaultPath } = getServerlessUi();
   if (!req.url || !req.url.startsWith('/')) {
     req.url = '/' + (req.url || '');
   }
+
+  const method = String(req.method || 'GET').toUpperCase();
+  const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+
+  if (supabaseStore.enabled) {
+    // Always hydrate before handling (5s TTL cache on GET; force on mutations to avoid clobbering concurrent writes)
+    const hyd = await supabaseStore.hydrateAll({ force: isMutation });
+    if (hyd?.ok && !hyd.cached) {
+      invalidateVaultIndex(vaultPath);
+    }
+  }
+
+  if (isMutation && supabaseStore.enabled) {
+    const origEnd = res.end.bind(res);
+    let ended = false;
+    res.end = (...args) => {
+      if (ended) return res;
+      ended = true;
+      supabaseStore.flushDirty().finally(() => {
+        invalidateVaultIndex(vaultPath);
+        origEnd(...args);
+      });
+      return res;
+    };
+  }
+
   await ui.handleRequest(req, res);
 }

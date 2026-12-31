@@ -3249,6 +3249,34 @@ export function renderHtmlApp() {
 
       const llmList = document.getElementById('vault-llm-list');
       llmList.replaceChildren();
+      const pers = data.persistence;
+      if (pers) {
+        const bannerId = 'vault-persistence-banner';
+        let banner = document.getElementById(bannerId);
+        if (!banner && llmList.parentElement) {
+          banner = el('div', '');
+          banner.id = bannerId;
+          banner.style.cssText = 'margin:0 0 10px;padding:8px 12px;border-radius:8px;font-size:12.5px;line-height:1.45;';
+          llmList.parentElement.insertBefore(banner, llmList);
+        }
+        if (banner) {
+          if (pers.mode === 'supabase') {
+            banner.style.background = 'rgba(16,185,129,0.08)';
+            banner.style.border = '1px solid rgba(16,185,129,0.3)';
+            banner.textContent = pers.lastError
+              ? ('Supabase sync warning: ' + pers.lastError)
+              : 'Persistent Storage: Supabase encrypted vault connected (keys survive refreshes and redeploys).';
+          } else if (pers.mode === 'ephemeral') {
+            banner.style.background = 'rgba(245,158,11,0.10)';
+            banner.style.border = '1px solid rgba(245,158,11,0.35)';
+            banner.textContent = 'Storage Warning: Running on ephemeral /tmp storage. Add SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables to persist saved API keys permanently.';
+          } else {
+            banner.style.background = 'rgba(37,99,235,0.06)';
+            banner.style.border = '1px solid rgba(37,99,235,0.2)';
+            banner.textContent = 'Persistent Storage: Local encrypted vault file.';
+          }
+        }
+      }
       for (const p of data.llmProviders || []) {
         const li = el('li');
         const left = el('div', '');
@@ -3268,12 +3296,23 @@ export function renderHtmlApp() {
         const saveBtn = iconBtn('save', p.configured ? 'Update' : 'Save', 'primary');
         saveBtn.addEventListener('click', async () => {
           if (!keyIn.value.trim()) return;
-          await fetch('/api/secrets/llm', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ providerId: p.providerId, apiKey: keyIn.value.trim() }),
-          });
-          loadSecretsVault();
+          saveBtn.disabled = true;
+          try {
+            const saveRes = await fetch('/api/secrets/llm', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ providerId: p.providerId, apiKey: keyIn.value.trim() }),
+            });
+            const saveJson = await saveRes.json().catch(() => ({}));
+            if (!saveRes.ok) throw new Error(saveJson.error || ('HTTP ' + saveRes.status));
+            keyIn.value = '';
+            showToast(p.name + ' key saved.', 'ok');
+          } catch (err) {
+            showToast('Failed to save key: ' + (err?.message || err), 'err');
+          } finally {
+            saveBtn.disabled = false;
+            loadSecretsVault();
+          }
         });
         formRow.appendChild(keyIn);
         formRow.appendChild(saveBtn);
