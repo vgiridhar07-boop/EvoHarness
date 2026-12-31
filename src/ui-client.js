@@ -1678,7 +1678,7 @@ export function renderHtmlApp() {
     .resource-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: #0F172A; }
     .resource-left { display: inline-flex; align-items: center; gap: 9px; font-weight: 500; }
     .resource-right { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; }
-    .global-search-wrap { position: relative; flex: 1; max-width: 380px; min-width: 180px; }
+    .global-search-wrap { position: relative; flex: 1; max-width: 380px; min-width: 0; }
     .global-search-box {
       display: flex;
       align-items: center;
@@ -1820,7 +1820,7 @@ export function renderHtmlApp() {
     .profile-card.is-default { border-color: #2563EB; background: #F8FAFF; }
     .hier-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     @media (max-width: 1080px) { .search-kbd { display: none; } }
-    @media (max-width: 960px) { .hier-grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .hier-grid-2 { grid-template-columns: 1fr; } #topbar-health-text { display: none; } }
     @media (max-width: 1160px) {
       .dash-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .dash-3col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -5729,7 +5729,7 @@ export function renderHtmlApp() {
           r.addEventListener('click', onClick);
           metrics.appendChild(r);
         };
-        addUsageRow('database', 'API Requests', formatCompactNum(u.total?.requests || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
+        addUsageRow('database', 'Requests', formatCompactNum(u.total?.requests || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
         addUsageRow('box', 'Tokens', formatCompactNum(u.total?.totalTokens || 0), () => activateView('models', { scrollTo: 'usage-limits-card' }));
         addUsageRow('alertCircle', 'Errors', String(u.total?.errors || 0), () => activateView('audit', { auditFilter: 'errors', auditDate: '' }));
         split.appendChild(metrics);
