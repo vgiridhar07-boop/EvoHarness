@@ -443,6 +443,11 @@ class EvoVoiceController {
 
     // Session & protocol state
     this.sessionId = generateSessionId();
+    this.directMode = false;
+    this.directAbortCtrl = null;
+    this.directSentenceBuf = '';
+    this.directSpeakingCount = 0;
+    this.directPulseRms = 0;
     this.isOpen = false;
     this.isMinimized = false;
     this.isActive = false;
@@ -592,6 +597,7 @@ class EvoVoiceController {
       get ttsVoice() { return self.ttsVoice; },
       get ttsGainValue() { return self.ttsGain ? Number(self.ttsGain.gain.value) : 0; },
       get deferredListening() { return self._deferredListening; },
+      get directMode() { return self.directMode; },
     };
     window.__evoVoiceDebug = debugObj;
   }
@@ -1390,7 +1396,9 @@ class EvoVoiceController {
           this.lastUserTranscript = cleanInterim;
           this.store.addOrUpdateUserTranscript(cleanInterim, false, this.activeTurnId);
           this._setCaption(cleanInterim, true);
-          this._sendJson({ type: 'client_transcript', text: cleanInterim, is_final: false });
+          if (!this.directMode) {
+            this._sendJson({ type: 'client_transcript', text: cleanInterim, is_final: false });
+          }
         }
 
         if (cleanFinal && cleanFinal !== this.lastSpeechRecFinal) {
@@ -1400,7 +1408,11 @@ class EvoVoiceController {
           this.awaitingFirstAudio = true;
           this.store.addOrUpdateUserTranscript(cleanFinal, true, this.activeTurnId);
           this._setCaption(cleanFinal, true);
-          this._sendJson({ type: 'client_transcript', text: cleanFinal, is_final: true });
+          if (this.directMode) {
+            this._directSubmitTurn(cleanFinal);
+          } else {
+            this._sendJson({ type: 'client_transcript', text: cleanFinal, is_final: true });
+          }
           setTimeout(() => {
             if (this.lastSpeechRecFinal === cleanFinal) this.lastSpeechRecFinal = '';
           }, 1200);
@@ -1788,9 +1800,11 @@ class EvoVoiceController {
       const dt = (now - this.lastFrameTime) / 1000;
       this.lastFrameTime = now;
 
-      // 1. Sample real AnalyserNode RMS energy
+      // 1. Sample real AnalyserNode RMS energy (or syllable pulse during Direct browser speechSynthesis)
       let rms = 0;
-      if (this.agentState === 'speaking' && this.ttsAnalyser && this.ttsTimeData) {
+      if (this.agentState === 'speaking' && this.directMode) {
+        rms = this.directPulseRms > 0 ? this.directPulseRms : 0.08 + 0.07 * Math.abs(Math.sin(now / 110));
+      } else if (this.agentState === 'speaking' && this.ttsAnalyser && this.ttsTimeData) {
         this.ttsAnalyser.getByteTimeDomainData(this.ttsTimeData);
         let sum = 0;
         for (let i = 0; i < this.ttsTimeData.length; i += 1) {
@@ -2142,7 +2156,41 @@ class EvoVoiceController {
       cfg = null;
     }
 
-    const gatewayUrl = (cfg?.voice_gateway_url || 'http://127.0.0.1:8001').replace(/\/+$/, '');
+    const rawGatewayUrl = String(cfg?.voice_gateway_url || '').trim().replace(/\/+$/, '');
+    const isRemoteHost = !['localhost', '127.0.0.1', '::1', ''].includes(window.location.hostname);
+    const pointsToLocalhost = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(rawGatewayUrl);
+    const useDirectMode =
+      cfg?.mode === 'serverless_direct' ||
+      cfg?.gateway_configured === false ||
+      !rawGatewayUrl ||
+      (isRemoteHost && pointsToLocalhost);
+
+    if (useDirectMode) {
+      this.directMode = true;
+      this.gatewayConfig = { ...(cfg || {}), voice_gateway_url: '', ws_url: '', mode: 'serverless_direct' };
+      if (cfg?.tone_presets_default && TONE_PRESETS.some((t) => t.id === cfg.tone_presets_default)) {
+        this.tone = cfg.tone_presets_default;
+        this._syncToneUi();
+      }
+      if (cfg?.llm) {
+        this.llmProvider = cfg.llm.provider || this.llmProvider;
+        this.llmModel = cfg.llm.model || this.llmModel;
+      }
+      this.sttProvider = 'browser';
+      this.sttResolved = 'browser';
+      this.sttLanguage = cfg?.stt?.sttLanguage || 'en';
+      this.ttsProvider = 'browser_speech';
+      this.gatewayHealthy = true;
+      this.missingEnvVars = [];
+      this._syncStackUi();
+      this.dom.stackChipText.textContent = 'STT: Browser · TTS: Speech';
+      this._setGatewayStatus('ok', 'Live · Direct');
+      this.clearError();
+      return { ok: true, direct: true };
+    }
+
+    this.directMode = false;
+    const gatewayUrl = rawGatewayUrl;
     const wsBase = (cfg?.ws_url || gatewayUrl.replace(/^http/i, 'ws') + '/ws/voice').replace(/\/+$/, '');
     this.gatewayConfig = {
       ...(cfg || {}),
@@ -2257,6 +2305,18 @@ class EvoVoiceController {
     const healthCheck = await this._fetchConfigAndHealth();
     if (!healthCheck.ok) {
       this.wsConnecting = false;
+      return;
+    }
+
+    // Serverless Direct Mode (Vercel / no external FastAPI WS gateway configured)
+    if (healthCheck.direct || this.directMode) {
+      this.wsConnecting = false;
+      this.isActive = true;
+      this._resetSessionTurnState();
+      this._updateTriggerState();
+      this._setGatewayStatus('ok', 'Live · Direct');
+      this._setAgentState('listening');
+      this._syncCaptureMode();
       return;
     }
 
@@ -2648,6 +2708,211 @@ class EvoVoiceController {
     });
   }
 
+  /* --- Serverless Direct Voice Mode (Browser STT + /api/voice/chat-stream SSE + Neural speechSynthesis) --- */
+  _sanitizeForSpeech(text) {
+    return String(text || '')
+      .replace(/```[\s\S]*?```/g, ' Code block shown in chat. ')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s*[-*+]\s+/gm, '')
+      .replace(/^\s*>\s*/gm, '')
+      .replace(/[*_~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  _pickNaturalBrowserVoice(lang) {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    const want = normalizeBcp47(lang).toLowerCase();
+    const wantPrefix = want.split('-')[0];
+    const score = (v) => {
+      const name = String(v.name || '');
+      const vl = String(v.lang || '').toLowerCase();
+      let s = 0;
+      if (vl === want) s += 40;
+      else if (vl.startsWith(wantPrefix)) s += 25;
+      if (/natural|neural|online/i.test(name)) s += 50;
+      if (/microsoft/i.test(name) && /aria|jenny|guy|andrew|emma|brian|sonia/i.test(name)) s += 30;
+      if (/google/i.test(name)) s += 20;
+      if (v.localService === false) s += 10;
+      return s;
+    };
+    return voices.slice().sort((a, b) => score(b) - score(a))[0] || voices[0];
+  }
+
+  _speakBrowserSentence(rawText, turnId) {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    if (this._isCancelledTurn(turnId)) return;
+    const clean = this._sanitizeForSpeech(rawText);
+    if (!clean) return;
+    const utter = new SpeechSynthesisUtterance(clean);
+    const voice = this._pickNaturalBrowserVoice(this.sttLanguage);
+    if (voice) utter.voice = voice;
+    utter.lang = normalizeBcp47(this.sttLanguage);
+    const toneRates = { calm_studio: 0.98, crisp_assistant: 1.06, energetic_partner: 1.08, deep_analytical: 0.95 };
+    const tonePitches = { calm_studio: 1.0, crisp_assistant: 1.0, energetic_partner: 1.06, deep_analytical: 0.92 };
+    utter.rate = toneRates[this.tone] || 1.0;
+    utter.pitch = tonePitches[this.tone] || 1.0;
+
+    this.directSpeakingCount += 1;
+    this._setAgentState('speaking');
+    this.isSpeakingPlayback = true;
+    this.lastPlaybackStartedAt = performance.now();
+    this.audioPlayStarts += 1;
+
+    utter.onboundary = () => {
+      this.directPulseRms = 0.14 + Math.random() * 0.08;
+      setTimeout(() => { this.directPulseRms = 0.05; }, 80);
+    };
+    const done = () => {
+      this.directSpeakingCount = Math.max(0, this.directSpeakingCount - 1);
+      this.audioPlayEnds += 1;
+      if (this.directSpeakingCount === 0) {
+        this.directPulseRms = 0;
+        this.isSpeakingPlayback = false;
+        if (this.agentState === 'speaking') {
+          this.store.finalizeAssistant();
+          this._setAgentState('listening');
+        }
+      }
+    };
+    utter.onend = done;
+    utter.onerror = done;
+    try {
+      window.speechSynthesis.speak(utter);
+    } catch (err) {
+      console.warn('[EvoVoice] speechSynthesis.speak failed:', err);
+      done();
+    }
+  }
+
+  _stopDirectModePlayback() {
+    if (this.directAbortCtrl) {
+      try { this.directAbortCtrl.abort(); } catch (err) { console.debug('[EvoVoice] abort:', err?.message); }
+      this.directAbortCtrl = null;
+    }
+    this.directSentenceBuf = '';
+    this.directSpeakingCount = 0;
+    this.directPulseRms = 0;
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (err) { console.debug('[EvoVoice] synth cancel:', err?.message); }
+    }
+  }
+
+  async _directSubmitTurn(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    this._stopDirectModePlayback();
+    const turnId = (this.activeTurnId || 0) + 1;
+    this.activeTurnId = turnId;
+    this.cancelledTurnId = -1;
+    this.lastAssistantSpokenText = '';
+    this.lastUtteranceAt = performance.now();
+    this.awaitingFirstAudio = true;
+    this._setAgentState('thinking');
+
+    const ctrl = new AbortController();
+    this.directAbortCtrl = ctrl;
+
+    const history = (this.store.getMessages() || [])
+      .slice(-12)
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content)
+      .map((m) => ({ role: m.role, content: String(m.content) }));
+    if (!history.length || history[history.length - 1].role !== 'user' || history[history.length - 1].content !== clean) {
+      history.push({ role: 'user', content: clean });
+    }
+
+    const preset = this._getTonePreset(this.tone);
+    const systemPrompt =
+      `You are EvoHarness Live Voice. Tone: ${preset.name} (${preset.description}). ` +
+      'Speak naturally in crisp conversational sentences without reading raw markdown, code blocks, or URLs aloud. Keep replies concise and helpful.';
+
+    try {
+      const resp = await fetch('/api/voice/chat-stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: history,
+          system_prompt: systemPrompt,
+          voice_tone: this.tone,
+        }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok || !resp.body) {
+        const errText = await resp.text().catch(() => '');
+        throw new Error(`HTTP ${resp.status}${errText ? ': ' + errText.slice(0, 140) : ''}`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let rawBuf = '';
+      let eventName = 'message';
+      let fullText = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        rawBuf += decoder.decode(value, { stream: true });
+        const lines = rawBuf.split(/\r?\n/);
+        rawBuf = lines.pop() || '';
+        for (const line of lines) {
+          if (line.startsWith('event:')) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            const payloadStr = line.slice(5).trim();
+            if (!payloadStr) continue;
+            let data;
+            try { data = JSON.parse(payloadStr); } catch { continue; }
+            if (eventName === 'token' && data.text) {
+              if (this._isCancelledTurn(turnId)) return;
+              const delta = String(data.text);
+              fullText += delta;
+              this.lastAssistantSpokenText = fullText;
+              this.directSentenceBuf += delta;
+              try { this.store.appendAssistantDelta(delta, turnId); } catch (err) { console.warn('[EvoVoice] delta:', err); }
+              this._setCaption(fullText, false);
+              const m = this.directSentenceBuf.match(/^([\s\S]*?[.!?\n]+)\s*/);
+              if (m && m[1].trim()) {
+                this.directSentenceBuf = this.directSentenceBuf.slice(m[0].length);
+                this._speakBrowserSentence(m[1], turnId);
+              }
+            } else if (eventName === 'error') {
+              throw new Error(data.message || data.error || data.code || 'LLM stream error');
+            }
+          }
+        }
+      }
+
+      if (this.directSentenceBuf.trim() && !this._isCancelledTurn(turnId)) {
+        const tail = this.directSentenceBuf.trim();
+        this.directSentenceBuf = '';
+        this._speakBrowserSentence(tail, turnId);
+      }
+      if (fullText) {
+        try { this.store.finalizeAssistant(fullText); } catch (err) { console.warn('[EvoVoice] finalize:', err); }
+      }
+      if (this.directSpeakingCount === 0 && !this._isCancelledTurn(turnId)) {
+        this._setAgentState('listening');
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      console.warn('[EvoVoice] Direct chat-stream failed:', err);
+      this.showError({
+        title: 'Voice Reply Error',
+        message: String(err?.message || err),
+        warn: true,
+        code: 'direct_llm_error',
+      });
+      this._setAgentState('listening');
+    } finally {
+      if (this.directAbortCtrl === ctrl) this.directAbortCtrl = null;
+    }
+  }
+
   triggerCutoff(reason = 'manual') {
     const start = performance.now();
     // Instant <20ms client cutoff without drifting activeTurnId past the server on idle/double cutoff
@@ -2657,20 +2922,24 @@ class EvoVoiceController {
         this.agentState === 'thinking' ||
         this.agentState === 'tool_running' ||
         this.activeSources.size > 0 ||
+        this.directSpeakingCount > 0 ||
         this.decodePendingCount > 0 ||
         this.awaitingFirstAudio);
     this._stopAllPlayback();
+    this._stopDirectModePlayback();
     if (hadActiveTurn) {
       this.cancelledTurnId = Math.max(this.cancelledTurnId, this.activeTurnId);
       this.activeTurnId = this.cancelledTurnId + 1;
     }
     this.awaitingFirstAudio = false;
     this.store.finalizeAssistant();
-    this._sendJson({
-      type: 'barge_in',
-      turn_id: this.activeTurnId,
-      reason,
-    });
+    if (!this.directMode) {
+      this._sendJson({
+        type: 'barge_in',
+        turn_id: this.activeTurnId,
+        reason,
+      });
+    }
     this._setAgentState('interrupted');
     this.lastCutoffMs = Math.round((performance.now() - start) * 100) / 100;
 
@@ -2703,6 +2972,7 @@ class EvoVoiceController {
 
   restartSession() {
     this._stopAllPlayback();
+    this._stopDirectModePlayback();
     this.pendingApproval = null;
     this.dom.approvalCard.classList.remove('is-visible');
     this.clearError();
@@ -2712,6 +2982,10 @@ class EvoVoiceController {
     this.lastUserTranscript = '';
     this._setCaption('Session restarted — go ahead whenever you are ready.', false);
     this._setAgentState('listening');
+    if (this.directMode) {
+      this._syncCaptureMode();
+      return;
+    }
     if (!this._sendJson({ type: 'restart_session', tone: this.tone })) {
       this._connectSession();
     }
@@ -2726,6 +3000,10 @@ class EvoVoiceController {
     this.awaitingFirstAudio = true;
     this.store.addSubmittedUserText(clean);
     this._setCaption(clean, true);
+    if (this.directMode) {
+      this._directSubmitTurn(clean);
+      return true;
+    }
     return this._sendJson({
       type: 'text_input',
       text: clean,
@@ -2737,6 +3015,7 @@ class EvoVoiceController {
     this.toggleToneDrawer(false);
     this.toggleStackPopover(false);
     this._stopAllPlayback();
+    this._stopDirectModePlayback();
     this._resetSessionTurnState();
     this._stopMicrophone();
     this._closeSocket();

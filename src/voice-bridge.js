@@ -623,7 +623,11 @@ function getEffectiveVoiceConfig(modelManager) {
 }
 
 function buildVoiceConfigPayload({ secretsVault, modelManager, port = 3456 } = {}) {
-  const gatewayUrl = (process.env.VOICE_GATEWAY_URL || DEFAULT_VOICE_GATEWAY_URL).replace(/\/+$/, '');
+  const configuredGatewayUrl = String(process.env.VOICE_GATEWAY_URL || '').trim().replace(/\/+$/, '');
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const gatewayUrl = configuredGatewayUrl || (isServerless ? '' : DEFAULT_VOICE_GATEWAY_URL);
+  const wsUrl = gatewayUrl ? toWsUrl(gatewayUrl) : '';
+  const mode = gatewayUrl ? 'gateway_ws' : 'serverless_direct';
   const runtime = resolveActiveLlmRuntime({ secretsVault, modelManager });
   const voiceCfg = getEffectiveVoiceConfig(modelManager);
   const hasGeminiKey = hasKeyForProvider(secretsVault, 'google_gemini');
@@ -632,7 +636,7 @@ function buildVoiceConfigPayload({ secretsVault, modelManager, port = 3456 } = {
 
   let resolvedProvider = voiceCfg.sttProvider || 'auto';
   if (resolvedProvider === 'auto') {
-    resolvedProvider = hasGeminiKey ? 'gemini' : 'browser';
+    resolvedProvider = mode === 'serverless_direct' ? 'browser' : hasGeminiKey ? 'gemini' : 'browser';
   }
 
   const requiresExtraKey =
@@ -646,7 +650,9 @@ function buildVoiceConfigPayload({ secretsVault, modelManager, port = 3456 } = {
 
   return {
     voice_gateway_url: gatewayUrl,
-    ws_url: toWsUrl(gatewayUrl),
+    ws_url: wsUrl,
+    gateway_configured: Boolean(gatewayUrl),
+    mode,
     active_provider: runtime?.providerId || null,
     active_model: runtime?.modelId || null,
     has_llm_key: Boolean(runtime?.apiKey || runtime?.allowKeyless),
