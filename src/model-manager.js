@@ -1382,17 +1382,33 @@ export class ModelManager {
           .filter(Boolean)
       )
     );
+    const retryableStatuses = new Set([404, 429, 500, 502, 503, 504]);
 
     let lastStatus = 500;
     let lastDetail = '';
     for (let i = 0; i < candidates.length; i += 1) {
       const candidate = candidates[i];
       const endpoint = `${base}/models/${encodeURIComponent(candidate)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await this.fetchImpl(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(new Error(`Gemini timeout (${candidate})`)), 15_000);
+      let res;
+      try {
+        res = await this.fetchImpl(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+      } catch (err) {
+        clearTimeout(timer);
+        lastStatus = 504;
+        lastDetail = String(err?.message || err).slice(0, 180);
+        if (i < candidates.length - 1) {
+          continue;
+        }
+        throw new Error(formatProviderHttpError('Google Gemini', lastStatus, lastDetail));
+      }
+      clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
         const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') ?? '';
@@ -1410,7 +1426,7 @@ export class ModelManager {
       } catch {
         lastDetail = '';
       }
-      if ((res.status === 429 || res.status === 404) && i < candidates.length - 1) {
+      if (retryableStatuses.has(res.status) && i < candidates.length - 1) {
         continue;
       }
       throw new Error(formatProviderHttpError('Google Gemini', res.status, lastDetail));

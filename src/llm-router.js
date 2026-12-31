@@ -401,6 +401,9 @@ export const GEMINI_FALLBACK_MODELS = Object.freeze([
   'gemini-3.5-flash',
 ]);
 
+const GEMINI_RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+const GEMINI_ATTEMPT_TIMEOUT_MS = 15_000;
+
 function getGeminiModelCandidates(requestedModel) {
   return Array.from(new Set([requestedModel, ...GEMINI_FALLBACK_MODELS].map((m) => String(m || '').trim()).filter(Boolean)));
 }
@@ -421,21 +424,35 @@ function createGeminiAdapter(config) {
       const candidate = candidates[i];
       const sep = actionPath.includes('?') ? '&' : '?';
       const endpoint = `${baseUrl}/models/${encodeURIComponent(candidate)}:${actionPath}${sep}key=${encodeURIComponent(config.apiKey)}`;
+      const attemptCtrl = new AbortController();
+      const timer = setTimeout(() => attemptCtrl.abort(new DOMException('TimeoutError', 'TimeoutError')), GEMINI_ATTEMPT_TIMEOUT_MS);
+      const combinedSignal = signal
+        ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, attemptCtrl.signal]) : signal)
+        : attemptCtrl.signal;
       let res;
       try {
         res = await fetchImpl(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...(config.headers || {}) },
           body: JSON.stringify(payload),
-          signal,
+          signal: combinedSignal,
         });
       } catch (err) {
-        throw normalizeFetchError(err, 'google_gemini', name);
+        clearTimeout(timer);
+        if (signal?.aborted) {
+          throw normalizeFetchError(err, 'google_gemini', name);
+        }
+        lastErr = normalizeFetchError(err, 'google_gemini', name);
+        if (i < candidates.length - 1) {
+          continue;
+        }
+        throw lastErr;
       }
+      clearTimeout(timer);
       if (res.ok) return { res, model: candidate };
       const err = await readHttpError(res, 'google_gemini', name);
       lastErr = err;
-      if ((res.status === 429 || res.status === 404) && i < candidates.length - 1) {
+      if (GEMINI_RETRYABLE_STATUSES.has(res.status) && i < candidates.length - 1) {
         continue;
       }
       throw err;

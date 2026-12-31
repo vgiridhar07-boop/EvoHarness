@@ -372,3 +372,37 @@ test('Gemini adapter falls back cleanly on HTTP 429 and 404 across generate and 
   }
   assert.equal(streamEvents.some((e) => e.type === 'text_delta' && e.text === 'Stream OK'), true);
 });
+
+test('Gemini adapter falls back cleanly on transient HTTP 503 overload and per-attempt timeouts', async () => {
+  const seenUrls = [];
+  const adapter = createLLMProvider({
+    providerId: 'google_gemini',
+    apiKey: 'AIza-test-key',
+    model: 'gemini-3.5-flash-lite',
+    fetchImpl: async (url) => {
+      seenUrls.push(String(url));
+      if (seenUrls.length === 1) {
+        return new Response(
+          JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }),
+          { status: 503 }
+        );
+      }
+      if (seenUrls.length === 2) {
+        throw new Error('upstream timeout');
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Recovered 503' }] }, finishReason: 'STOP' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    },
+  });
+
+  const gen = await adapter.generate({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(gen.text, 'Recovered 503');
+  assert.equal(seenUrls.length, 3);
+  assert.match(seenUrls[0], /gemini-3\.5-flash-lite/);
+  assert.match(seenUrls[1], /gemini-flash-lite-latest/);
+  assert.match(seenUrls[2], /gemini-3\.1-flash-lite/);
+});

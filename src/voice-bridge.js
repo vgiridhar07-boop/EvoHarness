@@ -1127,7 +1127,7 @@ export async function handleVoiceSttTranscribe(req, res, deps = {}) {
         }
         lastStatus = resp.status;
         lastDetail = await readSanitizedErrorDetail(resp, secretsVault);
-        if (resp.status === 404) {
+        if ([404, 429, 500, 502, 503, 504].includes(resp.status)) {
           continue;
         }
         const suffix = lastDetail ? `: ${lastDetail}` : '';
