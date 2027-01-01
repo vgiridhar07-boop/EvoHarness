@@ -41,12 +41,15 @@ import {
   handleVoiceConfigUpdate,
   handleVoiceSttTranscribe,
 } from './voice-bridge.js';
+import { handleWorkspaceRoutes } from './workspace/routes.js';
 
 const UI_SERVER_SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 const VOICE_STATIC_ASSETS = Object.freeze({
   '/ui-voice.js': { file: 'ui-voice.js', contentType: 'text/javascript; charset=utf-8' },
   '/voice-worklet.js': { file: 'voice-worklet.js', contentType: 'text/javascript; charset=utf-8' },
   '/voice-styles.css': { file: 'voice-styles.css', contentType: 'text/css; charset=utf-8' },
+  '/ui-workspace.js': { file: 'ui-workspace.js', contentType: 'text/javascript; charset=utf-8' },
+  '/workspace-styles.css': { file: 'workspace-styles.css', contentType: 'text/css; charset=utf-8' },
 });
 
 function injectVoiceAssets(html) {
@@ -54,8 +57,14 @@ function injectVoiceAssets(html) {
   if (!out.includes('href="/voice-styles.css"')) {
     out = out.replace('</head>', '  <link rel="stylesheet" href="/voice-styles.css">\n</head>');
   }
+  if (!out.includes('href="/workspace-styles.css"')) {
+    out = out.replace('</head>', '  <link rel="stylesheet" href="/workspace-styles.css">\n</head>');
+  }
   if (!out.includes('src="/ui-voice.js"')) {
     out = out.replace('</body>', '  <script type="module" src="/ui-voice.js"></script>\n</body>');
+  }
+  if (!out.includes('src="/ui-workspace.js"')) {
+    out = out.replace('</body>', '  <script type="module" src="/ui-workspace.js"></script>\n</body>');
   }
   return out;
 }
@@ -297,6 +306,7 @@ export function createUiServer(options = {}) {
       auditLogPath,
       vaultPath: options.vaultPath,
       candidatesRoot,
+      workspaceStateDir: options.workspaceStateDir,
     });
 
   const modelManager =
@@ -631,6 +641,7 @@ export function createUiServer(options = {}) {
       recentActivity,
       notificationsCount: pendingTasks + (mcpCaps.filter((c) => c.status === 'needs_key' || c.status === 'error').length),
       persistence: getPersistenceStatus(),
+      workspaces: orchestrator.workspaceManager ? orchestrator.workspaceManager.getTelemetry() : { mountedCount: 0, connectedCount: 0, pendingApprovals: 0, activeLocks: 0, appliedChanges: 0, mounts: [] },
       resources,
     };
   };
@@ -711,6 +722,20 @@ export function createUiServer(options = {}) {
       }
       if (req.method === 'POST' && pathname === '/api/voice/chat-stream') {
         return await handleVoiceChatStream(req, res, voiceDeps);
+      }
+
+      // --- Mounted Workspaces Execution Engine ---
+      if (pathname.startsWith('/api/workspaces')) {
+        const handled = await handleWorkspaceRoutes(req, res, pathname, reqUrl, {
+          workspaceManager: orchestrator.workspaceManager,
+          readJsonBody,
+          respond,
+          secretsVault,
+          modelManager,
+          auditor: orchestrator.auditor,
+          auditLogPath: orchestrator.auditLogPath,
+        });
+        if (handled) return;
       }
 
       if (req.method === 'GET' && pathname === '/api/dashboard') {
@@ -1908,6 +1933,7 @@ export function createUiServer(options = {}) {
           maxConcurrency: body?.maxConcurrency ? Number(body.maxConcurrency) : undefined,
           tasks: Array.isArray(body?.tasks) ? body.tasks : undefined,
           requireAudit: body?.requireAudit,
+          workspaceIds: Array.isArray(body?.workspaceIds) ? body.workspaceIds : undefined,
         };
 
         if (body?.async === true) {
@@ -2052,6 +2078,9 @@ export function createUiServer(options = {}) {
       });
     },
     stop() {
+      if (orchestrator.workspaceManager) {
+        orchestrator.workspaceManager.shutdown();
+      }
       return new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });

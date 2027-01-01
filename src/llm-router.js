@@ -220,6 +220,9 @@ function sanitizeGeminiSchema(schema) {
   }
   delete out.additionalProperties;
   delete out.$schema;
+  if (Array.isArray(out.required) && out.required.length === 0) {
+    delete out.required;
+  }
   return out;
 }
 
@@ -343,26 +346,31 @@ function buildGeminiBody(request, capabilities) {
       const parts = [];
       if (m.content) parts.push({ text: m.content });
       for (const tc of m.toolCalls || []) {
-        parts.push({
+        const part = {
           functionCall: {
             name: tc.name,
             args: tc.arguments && typeof tc.arguments === 'object' ? tc.arguments : safeJsonParse(tc.arguments, {}),
           },
-        });
+        };
+        if (tc.thoughtSignature) {
+          part.thoughtSignature = tc.thoughtSignature;
+        }
+        parts.push(part);
       }
       if (parts.length > 0) contents.push({ role: 'model', parts });
     } else if (m.role === 'tool') {
-      contents.push({
-        role: 'user',
-        parts: [
-          {
-            functionResponse: {
-              name: m.name || 'tool',
-              response: { result: safeJsonParse(m.content, { output: m.content }) },
-            },
-          },
-        ],
-      });
+      const responsePart = {
+        functionResponse: {
+          name: m.name || 'tool',
+          response: { result: safeJsonParse(m.content, { output: m.content }) },
+        },
+      };
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === 'user' && Array.isArray(prev.parts) && prev.parts.every((p) => p.functionResponse)) {
+        prev.parts.push(responsePart);
+      } else {
+        contents.push({ role: 'user', parts: [responsePart] });
+      }
     } else {
       contents.push({ role: 'user', parts: [{ text: m.content }] });
     }
@@ -485,6 +493,7 @@ function createGeminiAdapter(config) {
             id: `call_${randomUUID().slice(0, 8)}`,
             name: p.functionCall.name,
             arguments: p.functionCall.args || {},
+            ...(p.thoughtSignature ? { thoughtSignature: p.thoughtSignature } : {}),
           });
         }
       }
@@ -558,6 +567,7 @@ function createGeminiAdapter(config) {
                   id: `call_${randomUUID().slice(0, 8)}`,
                   name: p.functionCall.name,
                   arguments: p.functionCall.args || {},
+                  ...(p.thoughtSignature ? { thoughtSignature: p.thoughtSignature } : {}),
                 };
                 toolCalls.push(tc);
                 yield { type: 'tool_call_delta', toolCall: tc };
@@ -577,6 +587,7 @@ function createGeminiAdapter(config) {
                 id: `call_${randomUUID().slice(0, 8)}`,
                 name: p.functionCall.name,
                 arguments: p.functionCall.args || {},
+                ...(p.thoughtSignature ? { thoughtSignature: p.thoughtSignature } : {}),
               };
               toolCalls.push(tc);
               yield { type: 'tool_call_delta', toolCall: tc };

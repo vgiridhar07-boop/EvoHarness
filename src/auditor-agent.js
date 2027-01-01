@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { AuditReportSchema, validateWithSchema } from './schemas.js';
 import { AuditVerdictSchema } from './agent-contracts.js';
 import { getPonytailPolicy, resolvePonytailMode } from './ponytail.js';
@@ -148,6 +149,8 @@ export class AuditorAgent {
     revisionCount = 0,
     maxAuditRevisions = 1,
     customEvaluator = null,
+    workspaceChanges = null,
+    workspaceManager = null,
   } = {}) {
     assertToolAllowed(this.role, 'ponytail_audit', this.auditLogPath);
     assertToolAllowed(this.role, 'security_scan', this.auditLogPath);
@@ -237,13 +240,67 @@ export class AuditorAgent {
       recommendedActions.push('Run synthesis/revision to produce grounded output.');
     }
 
+    // Verify mounted workspace mutations when present
+    let workspaceOk = true;
+    if (Array.isArray(workspaceChanges) && workspaceChanges.length > 0) {
+      const applied = workspaceChanges.filter((c) => c.status === 'applied');
+      const wsIssues = [];
+      for (const ch of applied) {
+        if ((ch.operation === 'write' || ch.operation === 'edit') && workspaceManager) {
+          const mount = workspaceManager.getMount(ch.workspaceId);
+          if (mount && mount.adapter === 'node-fs') {
+            const abs = path.resolve(mount.rootPath, String(ch.relativePath || '').split('/').join(path.sep));
+            if (!fs.existsSync(abs)) {
+              wsIssues.push(`Expected file "${ch.relativePath}" does not exist on disk.`);
+              continue;
+            }
+            const content = fs.readFileSync(abs, 'utf8');
+            if (!content.trim()) {
+              wsIssues.push(`File "${ch.relativePath}" is empty after ${ch.operation}.`);
+            }
+            if (/\/\/\s*TODO\b/i.test(content)) {
+              wsIssues.push(`File "${ch.relativePath}" contains leftover "// TODO" placeholder.`);
+            }
+            if (ch.relativePath.endsWith('.json')) {
+              try {
+                JSON.parse(content);
+              } catch (err) {
+                wsIssues.push(`Invalid JSON in "${ch.relativePath}": ${err.message}`);
+              }
+            } else if (ch.relativePath.endsWith('.js') || ch.relativePath.endsWith('.cjs') || ch.relativePath.endsWith('.mjs')) {
+              // Skip ESM import/export syntax check in vm.Script if module syntax detected
+              if (!/\b(?:import|export)\s/.test(content)) {
+                try {
+                  new vm.Script(content, { filename: ch.relativePath });
+                } catch (err) {
+                  wsIssues.push(`Syntax error in "${ch.relativePath}": ${err.message}`);
+                }
+              }
+            }
+          }
+        }
+      }
+      workspaceOk = wsIssues.length === 0;
+      checkedCriteria.push({
+        criterion: 'workspace_mutations_verified',
+        passed: workspaceOk,
+        evidence: workspaceOk
+          ? `Verified ${applied.length} applied workspace change(s) on disk.`
+          : wsIssues.join(' | '),
+      });
+      if (!workspaceOk) {
+        for (const issue of wsIssues) gaps.push(issue);
+        recommendedActions.push('Fix workspace file quality/syntax issues before completing run.');
+      }
+    }
+
     let verdict = 'PASS';
     let objectiveMet = true;
 
     if (!noCriticalSecurity || cancelledTasks.length > 0) {
       verdict = 'FAIL';
       objectiveMet = false;
-    } else if (failedTasks.length > 0 || !hasSummaryOutput || !report.passed) {
+    } else if (failedTasks.length > 0 || !hasSummaryOutput || !report.passed || !workspaceOk) {
       verdict = revisionCount < maxAuditRevisions ? 'NEEDS_REVISION' : 'FAIL';
       objectiveMet = false;
     }

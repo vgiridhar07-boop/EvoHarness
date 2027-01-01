@@ -3955,6 +3955,29 @@ export function renderHtmlApp() {
 
       const pendingBubble = appendLoadingMessage();
 
+      // When 1+ Mounted Workspaces are attached, stream through the real Workspace Tool Agent Loop
+      if (window.EvoWorkspaces && typeof window.EvoWorkspaces.hasAttached === 'function' && window.EvoWorkspaces.hasAttached()) {
+        try {
+          if (state.chatLoadingTimer) {
+            clearInterval(state.chatLoadingTimer);
+            state.chatLoadingTimer = null;
+          }
+          await window.EvoWorkspaces.handleChatSubmit({
+            modelId: state.selectedModelId,
+            messages: state.messages,
+            pendingBubble,
+            onDone: (finalReply) => {
+              state.messages.push({ role: 'assistant', content: finalReply || '' });
+              upsertCurrentChat();
+            },
+          });
+        } finally {
+          clearChatTimers();
+          setChatBusy(false);
+        }
+        return;
+      }
+
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',

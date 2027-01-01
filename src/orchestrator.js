@@ -21,6 +21,7 @@ import { McpClientWrapper } from './mcp-client.js';
 import { AuditorAgent } from './auditor-agent.js';
 import { EvolutionEngine, captureBaselineTrace } from './evolution-engine.js';
 import { HierarchicalRunEngine } from './hierarchical-engine.js';
+import { WorkspaceManager } from './workspace/index.js';
 import { resolvePonytailMode } from './ponytail.js';
 import { classifyIntent, INTENT_TYPES, isValidSearchQuery } from './intent-gate.js';
 import {
@@ -124,6 +125,13 @@ export class HarnessOrchestrator {
         memory: this.memory,
       });
 
+    this.workspaceManager =
+      options.workspaceManager ||
+      new WorkspaceManager({
+        stateDir: options.workspaceStateDir,
+        auditLogPath: this.auditLogPath,
+      });
+
     this.hierarchicalEngine =
       options.hierarchicalEngine ||
       new HierarchicalRunEngine({
@@ -134,6 +142,7 @@ export class HarnessOrchestrator {
         memory: this.memory,
         evolutionEngine: this.evolutionEngine,
         auditor: this.auditor,
+        workspaceManager: this.workspaceManager,
         auditLogPath: this.auditLogPath,
       });
   }

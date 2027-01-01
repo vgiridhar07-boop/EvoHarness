@@ -533,6 +533,25 @@ export class SkillRegistry {
         requiresApproval: false,
         compatible: true,
       },
+      {
+        name: 'local-workspace-fs',
+        kind: 'local_tool',
+        source: 'local',
+        description: 'Direct local & browser-FSA mounted folder execution engine with security jail, locks, diffs, approval gates, and rollback.',
+        capabilities: [
+          'filesystem',
+          'local_workspace_fs',
+          'workspace',
+          'folder',
+          'files',
+          'read_file',
+          'write_file',
+          'edit_file',
+        ],
+        installed: true,
+        requiresApproval: false,
+        compatible: true,
+      },
     ];
 
     for (const tool of [...defaultLocalTools, ...this.localTools]) {

@@ -65,6 +65,7 @@ function getServerlessUi() {
     auditLogPath,
     vaultPath,
     candidatesRoot,
+    workspaceStateDir: path.join(tmpRoot, '.evoharness'),
   });
 
   const modelManager = new ModelManager({

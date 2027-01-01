@@ -127,9 +127,9 @@ export const STOP_WORDS = new Set([
   'sure', 'yes', 'no', 'bye', 'yo', 'skill', 'skills',
 ]);
 
-const ACTION_VERBS_RE = /\b(search|find|browse|discover|install|connect|add|enable|disable|uninstall|query|run|execute|fetch|scrape|crawl|read|list|open|navigate|inspect|check|audit|review|summarize|send|post|create|update|delete|sync|deploy|analyze|clone|download|upload|export|import|compare|pull|push|commit|research|investigate)\b/i;
+const ACTION_VERBS_RE = /\b(search|find|browse|discover|install|connect|add|enable|disable|uninstall|query|run|execute|fetch|scrape|crawl|read|list|open|navigate|inspect|check|audit|review|summarize|send|post|create|update|delete|edit|modify|write|rename|move|organize|refactor|sync|deploy|analyze|clone|download|upload|export|import|compare|pull|push|commit|research|investigate)\b/i;
 
-const INTEGRATION_TARGETS_RE = /\b(mcp|skill|skills|plugin|plugins|agent|agents|registry|marketplace|connector|github|gitlab|jira|linear|slack|notion|discord|postgres|postgresql|sqlite|mysql|mongodb|redis|supabase|database|db|sql|playwright|puppeteer|browser|selenium|cdp|filesystem|file system|tavily|brave|firecrawl|obsidian|vault|docker|kubernetes|aws|gcp|azure|stripe|twilio|webhook|pull request|pull requests|pr|prs|repository|repositories|repo|repos|issue|issues|endpoint|rest api|graphql)\b/i;
+const INTEGRATION_TARGETS_RE = /\b(mcp|skill|skills|plugin|plugins|agent|agents|registry|marketplace|connector|github|gitlab|jira|linear|slack|notion|discord|postgres|postgresql|sqlite|mysql|mongodb|redis|supabase|database|db|sql|playwright|puppeteer|browser|selenium|cdp|filesystem|file system|folder|directory|workspace|mounted|readme|downloads|tavily|brave|firecrawl|obsidian|vault|docker|kubernetes|aws|gcp|azure|stripe|twilio|webhook|pull request|pull requests|pr|prs|repository|repositories|repo|repos|issue|issues|endpoint|rest api|graphql)\b/i;
 
 const EXPLICIT_MARKETPLACE_VERB_RE = /\b(find|search|browse|discover|compare|install|add|connect|recommend|suggest|list|show|get|look for|looking for)\b/i;
 const MARKETPLACE_NOUN_RE = /\b(mcp|mcp server|mcp servers|skill|skills|plugin|plugins|agent framework|agent frameworks|connector|connectors|registry|marketplace|integration|integrations)\b/i;

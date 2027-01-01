@@ -35,6 +35,7 @@ export class HierarchicalRunEngine extends EventEmitter {
     this.memory = options.memory || null;
     this.evolutionEngine = options.evolutionEngine || null;
     this.auditor = options.auditor;
+    this.workspaceManager = options.workspaceManager || null;
     this.auditLogPath = options.auditLogPath || 'logs/audit.jsonl';
 
     this.runs = new Map();
@@ -289,10 +290,24 @@ export class HierarchicalRunEngine extends EventEmitter {
       auditLogPath: this.auditLogPath,
       onEvent: (name, payload) => state.emit(name, payload),
     });
+    const workspaceIds = Array.isArray(options.workspaceIds) ? options.workspaceIds : null;
+    let activeWorkspacesContext = '';
+    if (this.workspaceManager && (workspaceIds?.length > 0 || this.workspaceManager.listMounts().length > 0)) {
+      try {
+        activeWorkspacesContext = await this.workspaceManager.buildActiveContext(workspaceIds);
+      } catch {
+        activeWorkspacesContext = '';
+      }
+    }
+
     const context = new RunContextManager({
       runId,
       objective: state.objective,
-      constraints: options.constraints || {},
+      constraints: {
+        ...(options.constraints || {}),
+        ...(workspaceIds ? { workspaceIds } : {}),
+        ...(activeWorkspacesContext ? { activeWorkspacesContext } : {}),
+      },
       memoryBackend: this.memory,
     });
 
@@ -549,6 +564,9 @@ export class HierarchicalRunEngine extends EventEmitter {
         });
         spawner.setStatus(auditorAgent.agentId, 'running');
 
+        const workspaceChanges = this.workspaceManager
+          ? this.workspaceManager.journal.list({ runId })
+          : [];
         let verdict = this.auditor.evaluateVerdict({
           objective: state.objective,
           aggregatedOutputs,
@@ -557,6 +575,8 @@ export class HierarchicalRunEngine extends EventEmitter {
           revisionCount: state.revisionCount,
           maxAuditRevisions: config.audit.maxAuditRevisions,
           customEvaluator: options.customAuditEvaluator || null,
+          workspaceChanges,
+          workspaceManager: this.workspaceManager,
         });
 
         bus.send({
@@ -685,6 +705,12 @@ export class HierarchicalRunEngine extends EventEmitter {
       throw err;
     } finally {
       if (runTimeout) clearTimeout(runTimeout);
+      if (this.workspaceManager) {
+        this.workspaceManager.lockManager.releaseRun(runId);
+        if (runController.signal.aborted) {
+          this.workspaceManager.approvalGate.cancelRunApprovals(runId, 'Run aborted');
+        }
+      }
     }
   }
 }

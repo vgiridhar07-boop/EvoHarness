@@ -145,6 +145,23 @@ export function scanUntrustedInput(text) {
   };
 }
 
+export const WORKSPACE_READ_TOOLS = Object.freeze([
+  'workspace_list_mounts',
+  'workspace_list_dir',
+  'workspace_glob',
+  'workspace_grep',
+  'workspace_read_file',
+  'workspace_get_changes',
+]);
+
+export const WORKSPACE_WRITE_TOOLS = Object.freeze([
+  'workspace_edit_file',
+  'workspace_write_file',
+  'workspace_mkdir',
+  'workspace_move',
+  'workspace_delete',
+]);
+
 export const ROLE_TOOL_ALLOWLISTS = Object.freeze({
   orchestrator: ['*'],
   coordinator: ['*'],
@@ -167,15 +184,17 @@ export const ROLE_TOOL_ALLOWLISTS = Object.freeze({
     'worktree_create',
     'test_runner',
     'evaluator',
+    ...WORKSPACE_READ_TOOLS,
+    ...WORKSPACE_WRITE_TOOLS,
   ],
-  planner: ['skill_registry', 'obsidian_read', 'github_search', 'security_scan', 'task_plan'],
-  researcher: ['firecrawl', 'github_api', 'playwright_read', 'mcp_call', 'security_scan'],
+  planner: ['skill_registry', 'obsidian_read', 'github_search', 'security_scan', 'task_plan', ...WORKSPACE_READ_TOOLS],
+  researcher: ['firecrawl', 'github_api', 'playwright_read', 'mcp_call', 'security_scan', ...WORKSPACE_READ_TOOLS],
   browser: ['playwright_cdp', 'playwright_navigate', 'playwright_snapshot', 'playwright_action', 'playwright_screenshot'],
   memory: ['obsidian_read', 'obsidian_write', 'obsidian_rest', 'obsidian_fs'],
-  evolution: ['worktree_create', 'test_runner', 'evaluator', 'git_diff', 'git_rollback'],
-  auditor: ['read_file', 'security_scan', 'ponytail_audit', 'obsidian_read'],
-  custom: ['read_file', 'obsidian_read', 'security_scan'],
-  readonly: ['read_file', 'obsidian_read', 'security_scan'],
+  evolution: ['worktree_create', 'test_runner', 'evaluator', 'git_diff', 'git_rollback', ...WORKSPACE_READ_TOOLS],
+  auditor: ['read_file', 'security_scan', 'ponytail_audit', 'obsidian_read', ...WORKSPACE_READ_TOOLS],
+  custom: ['read_file', 'obsidian_read', 'security_scan', ...WORKSPACE_READ_TOOLS, ...WORKSPACE_WRITE_TOOLS],
+  readonly: ['read_file', 'obsidian_read', 'security_scan', ...WORKSPACE_READ_TOOLS],
 });
 
 /**
