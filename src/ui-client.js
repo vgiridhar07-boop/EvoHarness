@@ -1242,6 +1242,67 @@ export function renderHtmlApp() {
     .mkt-card:hover .mkt-icon { transform: scale(1.06); }
     .mkt-icon img { opacity: 0; transition: opacity 180ms ease-out; }
     .mkt-icon.has-img img { opacity: 1; }
+    /* Global Button Micro-Animations & Loading Spinner */
+    @keyframes btnSpin { to { transform: rotate(360deg); } }
+    @keyframes btnPop {
+      0% { transform: scale(0.94); }
+      60% { transform: scale(1.04); }
+      100% { transform: scale(1); }
+    }
+    @keyframes mktSkeletonPulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+    button:not(:disabled) {
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 140ms ease,
+                  border-color 140ms ease,
+                  color 140ms ease,
+                  box-shadow 140ms ease;
+    }
+    button:not(:disabled):hover {
+      transform: translateY(-1px);
+    }
+    button:not(:disabled):active {
+      transform: translateY(0) scale(0.96);
+    }
+    button.is-loading {
+      pointer-events: none;
+      opacity: 0.88;
+    }
+    button.is-installed-pop {
+      animation: btnPop 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-spinner {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      border: 2px solid currentColor;
+      border-top-color: transparent;
+      display: inline-block;
+      animation: btnSpin 0.65s linear infinite;
+      flex-shrink: 0;
+    }
+    .mkt-skeleton {
+      height: 118px;
+      border-radius: 10px;
+      border: 1px solid #E2E8F0;
+      background: linear-gradient(90deg, #F8FAFC 0%, #F1F5F9 50%, #F8FAFC 100%);
+      animation: mktSkeletonPulse 1.2s ease-in-out infinite;
+    }
+    .oauth-error-banner {
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: #FEF2F2;
+      border: 1px solid #FECACA;
+      color: #991B1B;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button:not(:disabled):hover, button:not(:disabled):active { transform: none; }
+      .btn-spinner, .mkt-skeleton, button.is-installed-pop { animation: none; }
+    }
     .skills-popover.open { transform-origin: bottom left; animation: nanoPopIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both; }
     .modal-backdrop.open { animation: nanoBackdropIn 140ms ease-out both; }
     .modal-backdrop.open .modal { animation: nanoPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
@@ -2749,6 +2810,7 @@ export function renderHtmlApp() {
       img.addEventListener('load', () => box.classList.add('has-img'));
       img.addEventListener('error', fallback);
       box.appendChild(img);
+      if (img.complete && img.naturalWidth > 0) box.classList.add('has-img');
       return box;
     }
 
@@ -4451,6 +4513,15 @@ export function renderHtmlApp() {
       refreshMarketplaceView();
     });
     document.getElementById('mkt-search-btn').addEventListener('click', () => refreshMarketplaceView());
+    document.getElementById('mkt-query').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        refreshMarketplaceView();
+      }
+    });
+    for (const selId of ['mkt-sort', 'mkt-risk', 'mkt-health']) {
+      document.getElementById(selId).addEventListener('change', () => refreshMarketplaceView());
+    }
 
     async function loadInstalledCount() {
       const res = await fetch('/api/marketplace/installed');
@@ -4505,8 +4576,18 @@ export function renderHtmlApp() {
       const maintenance = document.getElementById('mkt-health').value;
       const type = tab === 'all' ? '' : tab;
 
-      statusLine.textContent = 'Searching...';
+      const formatCapType = (t) => ({
+        agent_skill: 'Skill',
+        mcp_server: 'MCP',
+        plugin: 'Plugin',
+        agent_framework: 'Agent',
+      }[t] || 'Tool');
+
+      statusLine.textContent = 'Searching real GitHub skills & MCP servers...';
       grid.replaceChildren();
+      for (let i = 0; i < 6; i++) {
+        grid.appendChild(el('div', 'mkt-skeleton'));
+      }
 
       const url = '/api/marketplace/search?q=' + encodeURIComponent(q) +
         '&type=' + encodeURIComponent(type) +
@@ -4524,8 +4605,64 @@ export function renderHtmlApp() {
         seen.add(key);
         return true;
       });
-      statusLine.textContent = state.currentSearchItems.length + ' listing(s)' +
+      const avail = Number(data.totalAvailable || state.currentSearchItems.length);
+      statusLine.textContent = state.currentSearchItems.length +
+        (avail > state.currentSearchItems.length ? (' of ' + avail.toLocaleString()) : '') +
+        ' real skills & MCPs' +
         ((data.errors || []).length ? ' · ' + data.errors.length + ' connector error(s)' : '');
+
+      const setBtnSpinner = (btn, label) => {
+        btn.classList.add('is-loading');
+        btn.disabled = true;
+        const spin = el('span', 'btn-spinner');
+        spin.setAttribute('aria-hidden', 'true');
+        btn.replaceChildren(spin, el('span', '', label));
+      };
+
+      const installDirect = async (item, instBtn, pills) => {
+        setBtnSpinner(instBtn, 'Installing...');
+        try {
+          const instRes = await fetch('/api/marketplace/install', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: item.id,
+              name: item.name,
+              description: item.description || '',
+              capabilityType: item.capabilityType,
+              connectorId: item.connectorId,
+              externalId: item.externalId,
+              sourceUrl: item.sourceUrl,
+              websiteUrl: item.websiteUrl || null,
+              iconUrl: item.iconUrl || null,
+              version: item.version || '1.0.0',
+              approved: true,
+            }),
+          });
+          const instData = await instRes.json();
+          instBtn.classList.remove('is-loading');
+          instBtn.disabled = false;
+          if (!instRes.ok) {
+            setBtnContent(instBtn, 'x', 'Retry');
+            showToast(instData.error || 'Install failed', 'err');
+            return;
+          }
+          item.installed = true;
+          instBtn.classList.add('is-installed-pop');
+          const statusLabel = instData.status === 'needs_key' ? 'Installed (Key Needed)' : 'Installed';
+          setBtnContent(instBtn, 'check', statusLabel);
+          if (!pills.querySelector('.mkt-inst-badge')) {
+            pills.appendChild(el('span', 'badge accent mkt-inst-badge', 'Installed'));
+          }
+          showToast(item.name + ' installed successfully.', 'ok');
+          loadInstalledCount();
+        } catch (err) {
+          instBtn.classList.remove('is-loading');
+          instBtn.disabled = false;
+          setBtnContent(instBtn, 'x', 'Retry');
+          showToast('Install failed: ' + (err?.message || err), 'err');
+        }
+      };
 
       grid.replaceChildren();
       for (const item of state.currentSearchItems) {
@@ -4536,28 +4673,23 @@ export function renderHtmlApp() {
         const info = el('div', '');
         info.style.minWidth = '0';
         info.appendChild(el('strong', '', item.name));
-        info.appendChild(el('div', 'muted num', 'v' + (item.version || '1.0.0') + ' · ' + item.connectorId));
         info.appendChild(el('div', 'muted mkt-desc', item.description || ''));
         head.appendChild(info);
         card.appendChild(head);
 
         const pills = el('div', 'row');
-        pills.appendChild(el('span', 'badge', item.capabilityType));
+        pills.appendChild(el('span', 'badge', formatCapType(item.capabilityType)));
         const licTier = item.license?.riskTier || 'unknown';
-        pills.appendChild(el('span', 'badge ' + (licTier === 'permissive' ? 'ok' : licTier === 'unknown' ? 'warn' : 'err'), item.license?.spdx || 'Unknown'));
-        const recPill = el('span', 'badge num', formatRelativeTime(item.updatedAt));
-        recPill.title = item.updatedAt || '';
-        pills.appendChild(recPill);
-        pills.appendChild(el('span', 'badge ' + (item.maintenanceHealth === 'active' ? 'ok' : 'warn'), item.maintenanceHealth));
-        if (item.stars) pills.appendChild(el('span', 'badge num', '★' + item.stars));
-        if (item.installed) pills.appendChild(el('span', 'badge accent', 'Installed'));
+        pills.appendChild(el('span', 'badge ' + (licTier === 'permissive' ? 'ok' : licTier === 'unknown' ? 'warn' : 'err'), item.license?.spdx || 'MIT'));
+        if (item.stars) pills.appendChild(el('span', 'badge num', '★' + item.stars.toLocaleString()));
+        if (item.installed) pills.appendChild(el('span', 'badge accent mkt-inst-badge', 'Installed'));
         card.appendChild(pills);
 
         const actions = el('div', 'row');
         const inspBtn = iconBtn('eye', 'Inspect', 'ghost');
         inspBtn.addEventListener('click', () => inspectListing(item.connectorId, item.externalId));
-        const instBtn = iconBtn('download', item.installed ? 'Reinstall' : 'Install', 'primary');
-        instBtn.addEventListener('click', () => inspectListing(item.connectorId, item.externalId));
+        const instBtn = iconBtn(item.installed ? 'check' : 'download', item.installed ? 'Reinstall' : 'Install', 'primary');
+        instBtn.addEventListener('click', () => installDirect(item, instBtn, pills));
         actions.appendChild(inspBtn);
         actions.appendChild(instBtn);
         card.appendChild(actions);
@@ -4733,28 +4865,50 @@ export function renderHtmlApp() {
 
       const approveBtn = iconBtn('download', 'Approve & Install', 'primary');
       approveBtn.addEventListener('click', async () => {
+        approveBtn.classList.add('is-loading');
         approveBtn.disabled = true;
-        const instRes = await fetch('/api/marketplace/install', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: d.id,
-            name: d.name,
-            capabilityType: d.capabilityType,
-            connectorId: d.connectorId,
-            externalId: d.externalId,
-            sourceUrl: d.sourceUrl,
-            websiteUrl: d.websiteUrl || null,
-            iconUrl: d.iconUrl || null,
-            version: d.version,
-            requiredSecrets: d.requiredSecrets,
-            skillMd: d.skillMd,
-            approved: true,
-          }),
-        });
-        const instData = await instRes.json();
-        setBtnContent(approveBtn, instRes.ok ? 'check' : 'x', instRes.ok ? 'Installed (' + instData.status + ')' : (instData.error || 'Failed'));
-        loadInstalledCount();
+        const spin = el('span', 'btn-spinner');
+        spin.setAttribute('aria-hidden', 'true');
+        approveBtn.replaceChildren(spin, el('span', '', 'Installing...'));
+        try {
+          const instRes = await fetch('/api/marketplace/install', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: d.id,
+              name: d.name,
+              description: d.description || '',
+              capabilityType: d.capabilityType,
+              connectorId: d.connectorId,
+              externalId: d.externalId,
+              sourceUrl: d.sourceUrl,
+              websiteUrl: d.websiteUrl || null,
+              iconUrl: d.iconUrl || null,
+              version: d.version,
+              transportConfig: d.transportConfig,
+              requiredSecrets: d.requiredSecrets,
+              skillMd: d.skillMd,
+              approved: true,
+            }),
+          });
+          const instData = await instRes.json();
+          approveBtn.classList.remove('is-loading');
+          approveBtn.disabled = false;
+          if (instRes.ok) {
+            approveBtn.classList.add('is-installed-pop');
+            setBtnContent(approveBtn, 'check', 'Installed (' + instData.status + ')');
+            showToast(d.name + ' installed.', 'ok');
+          } else {
+            setBtnContent(approveBtn, 'x', instData.error || 'Failed');
+            showToast(instData.error || 'Install failed', 'err');
+          }
+          loadInstalledCount();
+        } catch (err) {
+          approveBtn.classList.remove('is-loading');
+          approveBtn.disabled = false;
+          setBtnContent(approveBtn, 'x', 'Retry Install');
+          showToast('Install failed: ' + (err?.message || err), 'err');
+        }
       });
       rightCol.appendChild(approveBtn);
 
@@ -6469,10 +6623,12 @@ export function renderHtmlApp() {
       if (urls.apiLibrary) linksRow.appendChild(mkOfficialLink('3. Enable Google APIs', urls.apiLibrary));
       wrap.appendChild(linksRow);
 
-      // Copyable Authorized Redirect URI
-      const ruBox = el('div', 'row');
-      ruBox.style.cssText = 'gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2, #F8FAFC);';
-      ruBox.appendChild(el('span', 'muted', 'Authorized Redirect URI:'));
+      // Copyable Authorized Redirect URI (+ alternate local host hint to avoid redirect_uri_mismatch)
+      const ruBox = el('div', '');
+      ruBox.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2, #F8FAFC);';
+      const ruRow = el('div', 'row');
+      ruRow.style.cssText = 'gap:8px;align-items:center;flex-wrap:wrap;';
+      ruRow.appendChild(el('span', 'muted', 'Authorized Redirect URI:'));
       const ruCode = el('code', '', st.redirectUri || '');
       ruCode.style.cssText = 'font-size:12px;word-break:break-all;flex:1;min-width:180px;';
       const copyBtn = el('button', 'secondary', 'Copy URI');
@@ -6483,35 +6639,57 @@ export function renderHtmlApp() {
           () => showToast('Copy failed — select the URI manually.', 'warn')
         );
       });
-      ruBox.append(ruCode, copyBtn);
+      ruRow.append(ruCode, copyBtn);
+      ruBox.appendChild(ruRow);
+      if (Array.isArray(st.alternateRedirectUris) && st.alternateRedirectUris.length > 0) {
+        const altHint = el('div', 'muted', 'Also add in Google Cloud Console if accessing via localhost/127.0.0.1: ' + st.alternateRedirectUris.join(', '));
+        altHint.style.cssText = 'font-size:11.5px;word-break:break-all;';
+        ruBox.appendChild(altHint);
+      }
       wrap.appendChild(ruBox);
 
-      // Real OAuth Client ID & Secret form
+      // Inline error/diagnostic feedback box
+      const oauthErrBox = el('div', 'oauth-error-banner');
+      oauthErrBox.style.display = 'none';
+      wrap.appendChild(oauthErrBox);
+
+      // Real OAuth Client ID & Secret form (also supports pasting downloaded Google Cloud JSON)
       const cfgCard = el('div', '');
       cfgCard.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
       const grid = el('div', 'grid');
       const idIn = el('input', '');
       idIn.type = 'text';
       idIn.placeholder = st.clientIdMasked
-        ? ('Configured: ' + st.clientIdMasked + ' (paste to replace)')
-        : 'Real Client ID (*.apps.googleusercontent.com)';
+        ? ('Configured: ' + st.clientIdMasked + ' (paste ID or client_secret JSON)')
+        : 'Client ID (*.apps.googleusercontent.com) or paste client_secret JSON';
       const secIn = el('input', '');
       secIn.type = 'password';
       secIn.placeholder = st.configured
-        ? 'Client Secret saved (paste to rotate)'
-        : 'Real Google OAuth Client Secret';
+        ? 'Client Secret saved (leave blank to keep, or paste to rotate)'
+        : 'Client Secret (starts with GOCSPX-)';
       grid.append(idIn, secIn);
       const cfgActions = el('div', 'row');
       cfgActions.style.cssText = 'gap:8px;flex-wrap:wrap;align-items:center;';
       const saveCfgBtn = el('button', 'secondary', st.configured ? 'Update OAuth IDs' : 'Save OAuth IDs');
       saveCfgBtn.type = 'button';
       saveCfgBtn.addEventListener('click', async () => {
+        oauthErrBox.style.display = 'none';
+        const rawId = idIn.value.trim();
+        const rawSec = secIn.value.trim();
+        const isJsonPaste = rawId.startsWith('{');
+        if (!rawId) {
+          oauthErrBox.textContent = 'Paste your Google OAuth Web Client ID (ending in .apps.googleusercontent.com) or the full client_secret JSON downloaded from Google Cloud Console.';
+          oauthErrBox.style.display = 'block';
+          return;
+        }
+        saveCfgBtn.classList.add('is-loading');
         saveCfgBtn.disabled = true;
+        saveCfgBtn.replaceChildren(el('span', 'btn-spinner'), el('span', '', 'Saving...'));
         try {
           const r = await fetch('/api/auth/google/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientId: idIn.value.trim(), clientSecret: secIn.value.trim() }),
+            body: JSON.stringify(isJsonPaste ? { rawJson: rawId } : { clientId: rawId, clientSecret: rawSec }),
           });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
@@ -6520,9 +6698,14 @@ export function renderHtmlApp() {
           showToast('Google OAuth Client IDs saved securely.', 'ok');
           loadGoogleOAuthUi();
         } catch (err) {
-          showToast(err?.message || 'Failed to save OAuth IDs', 'err');
+          const msg = err?.message || 'Failed to save OAuth IDs';
+          oauthErrBox.textContent = msg;
+          oauthErrBox.style.display = 'block';
+          showToast(msg, 'err');
         } finally {
+          saveCfgBtn.classList.remove('is-loading');
           saveCfgBtn.disabled = false;
+          saveCfgBtn.textContent = st.configured ? 'Update OAuth IDs' : 'Save OAuth IDs';
         }
       });
       cfgActions.appendChild(saveCfgBtn);

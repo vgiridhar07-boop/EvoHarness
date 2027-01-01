@@ -919,6 +919,7 @@ export function createUiServer(options = {}) {
           const saved = saveGoogleOAuthConfig(secretsVault, {
             clientId: body?.clientId ?? body?.GOOGLE_CLIENT_ID,
             clientSecret: body?.clientSecret ?? body?.GOOGLE_CLIENT_SECRET,
+            rawJson: body?.rawJson,
           });
           const redirectUri = computeRedirectUri(req, host, activePort);
           return respond(res, 200, {
@@ -1182,6 +1183,7 @@ export function createUiServer(options = {}) {
         });
         return respond(res, 200, {
           items,
+          totalAvailable: searchRes.totalAvailable ?? items.length,
           errors: searchRes.errors,
           warnings: searchRes.warnings,
         });
@@ -1229,11 +1231,14 @@ export function createUiServer(options = {}) {
         const body = await readJsonBody(req);
         try {
           let payload = { ...body };
-          if (payload.capabilityType === 'agent_skill' && !payload.skillMd && payload.approved === true) {
-            let hydratedSkillMd = null;
-            let hydratedDesc = payload.description || '';
-            let hydratedSource = payload.sourceUrl || '';
-            if (payload.connectorId && payload.externalId) {
+          if (payload.approved === true && payload.connectorId && payload.externalId) {
+            if (
+              (payload.capabilityType === 'agent_skill' && !payload.skillMd) ||
+              (payload.capabilityType === 'mcp_server' && !payload.transportConfig?.url && !payload.transportConfig?.command)
+            ) {
+              let hydratedSkillMd = null;
+              let hydratedDesc = payload.description || '';
+              let hydratedSource = payload.sourceUrl || '';
               try {
                 const listing = await connectorRegistry.getListing(payload.connectorId, payload.externalId);
                 if (listing) {
@@ -1241,20 +1246,31 @@ export function createUiServer(options = {}) {
                   if (typeof detail?.skillMd === 'string' && detail.skillMd.trim().startsWith('---')) {
                     hydratedSkillMd = detail.skillMd;
                   }
+                  if (detail?.transportConfig && !payload.transportConfig) {
+                    payload.transportConfig = detail.transportConfig;
+                  }
+                  if (Array.isArray(detail?.requiredSecrets) && !payload.requiredSecrets?.length) {
+                    payload.requiredSecrets = detail.requiredSecrets;
+                  }
                   hydratedDesc = hydratedDesc || detail?.description || listing.description || '';
                   hydratedSource = hydratedSource || detail?.sourceUrl || listing.sourceUrl || '';
+                  payload.iconUrl = payload.iconUrl || detail?.iconUrl || listing.iconUrl || null;
+                  payload.websiteUrl = payload.websiteUrl || detail?.websiteUrl || listing.websiteUrl || null;
+                  payload.version = payload.version || detail?.version || listing.version || '1.0.0';
                 }
               } catch {
                 // Fall back to declarative wrapper metadata below.
               }
-            }
-            if (hydratedSkillMd) {
-              payload.skillMd = hydratedSkillMd;
-            } else {
-              const safeName = String(payload.name || payload.id || 'skill').replace(/[\r\n:]/g, ' ').trim();
-              const safeDesc = String(hydratedDesc || `Declarative skill reference for ${safeName}`).replace(/[\r\n]+/g, ' ').trim();
-              const srcLine = hydratedSource ? `\n\nSource: ${hydratedSource}` : '';
-              payload.skillMd = `---\nname: ${safeName}\ndescription: ${safeDesc}\n---\n# ${safeName}\n\n${safeDesc}${srcLine}\n`;
+              if (payload.capabilityType === 'agent_skill' && !payload.skillMd) {
+                if (hydratedSkillMd) {
+                  payload.skillMd = hydratedSkillMd;
+                } else {
+                  const safeName = String(payload.name || payload.id || 'skill').replace(/[\r\n:]/g, ' ').trim();
+                  const safeDesc = String(hydratedDesc || `Reusable skill reference for ${safeName}`).replace(/[\r\n]+/g, ' ').trim();
+                  const srcLine = hydratedSource ? `\n\nSource: ${hydratedSource}` : '';
+                  payload.skillMd = `---\nname: ${safeName}\ndescription: ${safeDesc}\n---\n# ${safeName}\n\n${safeDesc}${srcLine}\n`;
+                }
+              }
             }
           }
           let cap = await marketplaceManager.installCapability(payload);

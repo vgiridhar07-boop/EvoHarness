@@ -107,8 +107,35 @@ function getOrCreateStateSecret(secretsVault, clientSecret = '') {
   return crypto.createHash('sha256').update(stored).digest();
 }
 
+export function sanitizeClientInput(raw) {
+  return String(raw || '').trim().replace(/^["'`]+|["'`]+$/g, '').trim();
+}
+
 export function isValidGoogleClientId(clientId) {
-  return /^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(String(clientId || '').trim());
+  const clean = sanitizeClientInput(clientId);
+  return /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i.test(clean);
+}
+
+/**
+ * Accepts either { clientId, clientSecret } OR a pasted Google Cloud client_secret_*.json payload.
+ */
+export function parseGoogleClientCredentials({ clientId, clientSecret, rawJson } = {}) {
+  let id = sanitizeClientInput(clientId);
+  let secret = sanitizeClientInput(clientSecret);
+
+  const tryJson = rawJson || (id.startsWith('{') ? id : '');
+  if (tryJson) {
+    try {
+      const parsed = JSON.parse(String(tryJson));
+      const block = parsed?.web || parsed?.installed || parsed;
+      if (block?.client_id) id = sanitizeClientInput(block.client_id);
+      if (block?.client_secret) secret = sanitizeClientInput(block.client_secret);
+    } catch {
+      throw new Error('Could not parse pasted Google OAuth JSON. Copy the full client_secret JSON from Google Cloud Console.');
+    }
+  }
+
+  return { clientId: id, clientSecret: secret };
 }
 
 export function resolveGoogleOAuthConfig(secretsVault) {
@@ -127,14 +154,27 @@ export function resolveGoogleOAuthConfig(secretsVault) {
   };
 }
 
-export function saveGoogleOAuthConfig(secretsVault, { clientId, clientSecret }) {
-  const cleanId = String(clientId || '').trim();
-  const cleanSecret = String(clientSecret || '').trim();
+export function saveGoogleOAuthConfig(secretsVault, { clientId, clientSecret, rawJson } = {}) {
+  const parsed = parseGoogleClientCredentials({ clientId, clientSecret, rawJson });
+  const cleanId = parsed.clientId;
+  let cleanSecret = parsed.clientSecret;
   if (!isValidGoogleClientId(cleanId)) {
-    throw new Error('Invalid Google OAuth Client ID. Expected format: <id>.apps.googleusercontent.com from Google Cloud Console.');
+    throw new Error(
+      'Invalid Google OAuth Client ID. Expected format: <project-number>-<hash>.apps.googleusercontent.com from Google Cloud Console (Credentials → OAuth 2.0 Client IDs → Web application).'
+    );
+  }
+  // Allow rotating only the Client ID when a valid Client Secret is already stored in vault
+  if (!cleanSecret) {
+    const existingSecret = getRawVaultKey(secretsVault, VAULT_KEY_CLIENT_SECRET) ||
+      String(process.env.GOOGLE_CLIENT_SECRET || process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim();
+    if (existingSecret && existingSecret.length >= 10) {
+      cleanSecret = existingSecret;
+    }
   }
   if (!cleanSecret || cleanSecret.length < 10) {
-    throw new Error('Valid Google OAuth Client Secret is required.');
+    throw new Error(
+      'Valid Google OAuth Client Secret is required (usually starts with "GOCSPX-"). Paste both Client ID and Client Secret, or paste the downloaded client_secret JSON.'
+    );
   }
   setInternalVaultKey(secretsVault, VAULT_KEY_CLIENT_ID, cleanId, 'Google OAuth 2.0 Web Client ID');
   setInternalVaultKey(secretsVault, VAULT_KEY_CLIENT_SECRET, cleanSecret, 'Google OAuth 2.0 Web Client Secret');
@@ -471,6 +511,18 @@ export function getGoogleOAuthStatus({ secretsVault, marketplaceManager, redirec
   if (!cfg.clientId) missingEnv.push('GOOGLE_CLIENT_ID');
   if (!cfg.clientSecret) missingEnv.push('GOOGLE_CLIENT_SECRET');
 
+  const alternateRedirectUris = [];
+  try {
+    const ru = new URL(redirectUri);
+    if (ru.hostname === '127.0.0.1') {
+      alternateRedirectUris.push(redirectUri.replace('://127.0.0.1', '://localhost'));
+    } else if (ru.hostname === 'localhost') {
+      alternateRedirectUris.push(redirectUri.replace('://localhost', '://127.0.0.1'));
+    }
+  } catch {
+    // ignore malformed redirectUri
+  }
+
   return {
     configured: cfg.configured,
     source: cfg.source,
@@ -481,6 +533,7 @@ export function getGoogleOAuthStatus({ secretsVault, marketplaceManager, redirec
     expiresAt,
     scopes,
     redirectUri,
+    alternateRedirectUris,
     missingEnv,
     services: Object.entries(GOOGLE_SERVICE_SCOPES).map(([id, meta]) => ({
       id,

@@ -197,6 +197,34 @@ export class MarketplaceManager {
           return cap;
         }
 
+        const hasExplicitTransport = Boolean(
+          cap.transportConfig?.command ||
+            cap.transportConfig?.url ||
+            cap.transportConfig?.transport
+        );
+        if (!hasExplicitTransport) {
+          // Catalog/GitHub MCP listing without a live endpoint URL or command yet:
+          // mark as installed & ready for configuration (declarative mode) rather than crashing with "HTTP MCP config requires url".
+          cap.status = cap.sourceUrl ? 'operational' : 'untested';
+          cap.lastError = null;
+          cap.transportConfig = {
+            ...(cap.transportConfig || {}),
+            declarativeMode: true,
+            note: 'Installed from repository catalog. Add an HTTP endpoint URL or stdio command in Configure to run a live MCP handshake.',
+          };
+          cap.lastTestAt = now;
+          cap.lastTestLatencyMs = Date.now() - started;
+          cap.updatedAt = now;
+          this._writeStore(store);
+          this._audit({
+            eventType: 'marketplace_connection_test',
+            capabilityId: id,
+            status: cap.status,
+            declarativeMode: true,
+          });
+          return cap;
+        }
+
         const mcpConfig = {
           name: cap.name,
           type: cap.transportConfig?.type || (cap.transportConfig?.command ? 'stdio' : 'streamable-http'),

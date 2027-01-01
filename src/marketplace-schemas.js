@@ -115,6 +115,8 @@ export const MarketplaceDetailSchema = MarketplaceListingSchema.extend({
   runtimeDependencies: z.array(z.string()).default([]),
   requiredSecrets: z.array(EnvRequirementSchema).default([]),
   transport: z.string().optional(),
+  transportConfig: z.record(z.unknown()).optional(),
+  skillMd: z.string().optional(),
   packageJson: z.record(z.unknown()).nullable().optional(),
   pyprojectToml: z.string().nullable().optional(),
   mcpJson: z.record(z.unknown()).nullable().optional(),
